@@ -1,3 +1,4 @@
 <resources>
     <string name="app_name">StandBy</string>
+    <string name="media_listener_label">StandBy Media Control</string>
 </resources>

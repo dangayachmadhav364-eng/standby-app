@@ -2,18 +2,54 @@ package com.personal.standby.prefs
 
 import android.content.Context
 import androidx.datastore.preferences.core.booleanPreferencesKey
+import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
+import androidx.datastore.preferences.core.floatPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
+import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
 import kotlinx.coroutines.flow.Flow
 import kotlinx.coroutines.flow.map
 
 private val Context.dataStore by preferencesDataStore(name = "standby_prefs")
 
+enum class ClockFaceId(val displayName: String, val isAnalog: Boolean) {
+    CLASSIC("Classic", true),
+    MINIMAL("Minimal", true),
+    ROMAN("Roman", true),
+    CHRONOGRAPH("Chronograph", true),
+    RAILWAY("Railway", true),
+    WORLD_TIME("World Time", true),
+    LARGE_DIGITAL("Large Digital", false),
+    FLIP_CLOCK("Flip Clock", false),
+    SOLAR_DIGITAL("Solar", false)
+}
+
+enum class WidgetType(val displayName: String) {
+    CLOCK("Clock"),
+    CALENDAR("Calendar & Alarm"),
+    WEATHER("Weather"),
+    BATTERY("Battery"),
+    STOPWATCH("Stopwatch")
+}
+
 data class StandBySettings(
     val allowWired: Boolean = true,
     val allowWireless: Boolean = true,
-    val accentColorArgb: Long = 0xFFFF6B35L
+    val selectedFace: ClockFaceId = ClockFaceId.CLASSIC,
+    val accentColorArgb: Long = 0xFFFF6B35L,
+    val leftWidget: WidgetType = WidgetType.CLOCK,
+    val rightWidget: WidgetType = WidgetType.WEATHER,
+    val photoTreeUri: String = "",
+    val nightModeEnabled: Boolean = true,
+    val nightModeLuxThreshold: Float = 5f,
+    val weatherLat: Double = 26.9124,
+    val weatherLon: Double = 75.7873,
+    val weatherCityLabel: String = "Local",
+    val cachedWeatherJson: String = "",
+    val cachedWeatherTimestamp: Long = 0L,
+    val alarmsJson: String = "[]",
+    val timersJson: String = "[]"
 )
 
 class StandByPreferences(private val context: Context) {
@@ -21,14 +57,46 @@ class StandByPreferences(private val context: Context) {
     private object Keys {
         val ALLOW_WIRED = booleanPreferencesKey("allow_wired")
         val ALLOW_WIRELESS = booleanPreferencesKey("allow_wireless")
+        val SELECTED_FACE = stringPreferencesKey("selected_face")
         val ACCENT_COLOR = longPreferencesKey("accent_color_argb")
+        val LEFT_WIDGET = stringPreferencesKey("left_widget")
+        val RIGHT_WIDGET = stringPreferencesKey("right_widget")
+        val PHOTO_TREE_URI = stringPreferencesKey("photo_tree_uri")
+        val NIGHT_MODE_ENABLED = booleanPreferencesKey("night_mode_enabled")
+        val NIGHT_MODE_LUX = floatPreferencesKey("night_mode_lux")
+        val WEATHER_LAT = doublePreferencesKey("weather_lat")
+        val WEATHER_LON = doublePreferencesKey("weather_lon")
+        val WEATHER_CITY = stringPreferencesKey("weather_city")
+        val CACHED_WEATHER_JSON = stringPreferencesKey("cached_weather_json")
+        val CACHED_WEATHER_TS = longPreferencesKey("cached_weather_ts")
+        val ALARMS_JSON = stringPreferencesKey("alarms_json")
+        val TIMERS_JSON = stringPreferencesKey("timers_json")
     }
 
     val settingsFlow: Flow<StandBySettings> = context.dataStore.data.map { prefs ->
         StandBySettings(
             allowWired = prefs[Keys.ALLOW_WIRED] ?: true,
             allowWireless = prefs[Keys.ALLOW_WIRELESS] ?: true,
-            accentColorArgb = prefs[Keys.ACCENT_COLOR] ?: 0xFFFF6B35L
+            selectedFace = prefs[Keys.SELECTED_FACE]?.let {
+                runCatching { ClockFaceId.valueOf(it) }.getOrNull()
+            } ?: ClockFaceId.CLASSIC,
+            accentColorArgb = prefs[Keys.ACCENT_COLOR] ?: 0xFFFF6B35L,
+            leftWidget = prefs[Keys.LEFT_WIDGET]?.let {
+                runCatching { WidgetType.valueOf(it) }.getOrNull()
+            } ?: WidgetType.CLOCK,
+            rightWidget = prefs[Keys.RIGHT_WIDGET]?.let {
+                runCatching { WidgetType.valueOf(it) }.getOrNull()
+            } ?: WidgetType.WEATHER,
+            photoTreeUri = prefs[Keys.PHOTO_TREE_URI] ?: "",
+            nightModeEnabled = prefs[Keys.NIGHT_MODE_ENABLED] ?: true,
+            nightModeLuxThreshold = prefs[Keys.NIGHT_MODE_LUX] ?: 5f,
+            weatherLat = prefs[Keys.WEATHER_LAT] ?: 26.9124,
+            weatherLon = prefs[Keys.WEATHER_LON] ?: 75.7873,
+            weatherCityLabel = prefs[Keys.WEATHER_CITY] ?: "Local",
+            cachedWeatherJson = prefs[Keys.CACHED_WEATHER_JSON] ?: "",
+            cachedWeatherTimestamp = prefs[Keys.CACHED_WEATHER_TS] ?: 0L,
+            alarmsJson = prefs[Keys.ALARMS_JSON] ?: "[]",
+            timersJson = prefs[Keys.TIMERS_JSON] ?: "[]"
         )
     }
 
@@ -40,7 +108,54 @@ class StandByPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.ALLOW_WIRELESS] = enabled }
     }
 
+    suspend fun setSelectedFace(face: ClockFaceId) {
+        context.dataStore.edit { it[Keys.SELECTED_FACE] = face.name }
+    }
+
     suspend fun setAccentColor(argb: Long) {
         context.dataStore.edit { it[Keys.ACCENT_COLOR] = argb }
+    }
+
+    suspend fun setLeftWidget(widget: WidgetType) {
+        context.dataStore.edit { it[Keys.LEFT_WIDGET] = widget.name }
+    }
+
+    suspend fun setRightWidget(widget: WidgetType) {
+        context.dataStore.edit { it[Keys.RIGHT_WIDGET] = widget.name }
+    }
+
+    suspend fun setPhotoTreeUri(uri: String) {
+        context.dataStore.edit { it[Keys.PHOTO_TREE_URI] = uri }
+    }
+
+    suspend fun setNightModeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NIGHT_MODE_ENABLED] = enabled }
+    }
+
+    suspend fun setNightModeLuxThreshold(lux: Float) {
+        context.dataStore.edit { it[Keys.NIGHT_MODE_LUX] = lux }
+    }
+
+    suspend fun setWeatherLocation(lat: Double, lon: Double, label: String) {
+        context.dataStore.edit {
+            it[Keys.WEATHER_LAT] = lat
+            it[Keys.WEATHER_LON] = lon
+            it[Keys.WEATHER_CITY] = label
+        }
+    }
+
+    suspend fun setCachedWeather(json: String, timestamp: Long) {
+        context.dataStore.edit {
+            it[Keys.CACHED_WEATHER_JSON] = json
+            it[Keys.CACHED_WEATHER_TS] = timestamp
+        }
+    }
+
+    suspend fun setAlarmsJson(json: String) {
+        context.dataStore.edit { it[Keys.ALARMS_JSON] = json }
+    }
+
+    suspend fun setTimersJson(json: String) {
+        context.dataStore.edit { it[Keys.TIMERS_JSON] = json }
     }
 }

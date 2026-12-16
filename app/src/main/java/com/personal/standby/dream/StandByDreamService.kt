@@ -6,34 +6,34 @@ import android.content.Intent
 import android.content.IntentFilter
 import android.os.BatteryManager
 import android.service.dreams.DreamService
-import androidx.compose.foundation.background
-import androidx.compose.foundation.layout.Box
-import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.offset
+import android.view.WindowManager
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
-import androidx.compose.runtime.mutableIntStateOf
-import androidx.compose.runtime.remember
-import androidx.compose.runtime.setValue
-import androidx.compose.ui.Alignment
-import androidx.compose.ui.Modifier
-import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.ComposeView
-import androidx.compose.ui.unit.IntOffset
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.personal.standby.data.AmbientLightMonitor
+import com.personal.standby.data.BatteryMonitor
+import com.personal.standby.data.CalendarRepository
+import com.personal.standby.data.WeatherRepository
+import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
-import com.personal.standby.ui.faces.ClassicAnalogFace
-import kotlinx.coroutines.delay
+import com.personal.standby.ui.StandByRootScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 class StandByDreamService : DreamService() {
 
     private lateinit var prefs: StandByPreferences
+    private lateinit var batteryMonitor: BatteryMonitor
+    private lateinit var lightMonitor: AmbientLightMonitor
+    private lateinit var mediaBridge: MediaControllerBridge
+    private lateinit var weatherRepo: WeatherRepository
+    private lateinit var calendarRepo: CalendarRepository
+
     private var lifecycleOwner: DreamComposeLifecycleOwner? = null
     private var receiverRegistered = false
     private var currentSettings = StandBySettings()
@@ -43,8 +43,8 @@ class StandByDreamService : DreamService() {
             when (intent?.action) {
                 Intent.ACTION_POWER_DISCONNECTED -> finish()
                 Intent.ACTION_BATTERY_CHANGED -> {
-                    val plugged = intent.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0)
-                    if (!isAllowedForPluggedType(plugged, currentSettings)) {
+                    val telemetry = batteryMonitor.refresh(intent)
+                    if (!isAllowedForPluggedType(telemetry.pluggedType, currentSettings)) {
                         finish()
                     }
                 }
@@ -56,17 +56,25 @@ class StandByDreamService : DreamService() {
         super.onAttachedToWindow()
         prefs = StandByPreferences(applicationContext)
         currentSettings = runBlocking { prefs.settingsFlow.first() }
+        batteryMonitor = BatteryMonitor(applicationContext)
 
-        val initialBattery = registerReceiver(null, IntentFilter(Intent.ACTION_BATTERY_CHANGED))
-        val plugged = initialBattery?.getIntExtra(BatteryManager.EXTRA_PLUGGED, 0) ?: 0
-        if (!isAllowedForPluggedType(plugged, currentSettings)) {
+        val initialTelemetry = batteryMonitor.refresh()
+        if (!isAllowedForPluggedType(initialTelemetry.pluggedType, currentSettings)) {
             finish()
             return
         }
 
+        lightMonitor = AmbientLightMonitor(applicationContext).apply {
+            updateThreshold(currentSettings.nightModeLuxThreshold)
+        }
+        mediaBridge = MediaControllerBridge(applicationContext)
+        weatherRepo = WeatherRepository(applicationContext, prefs)
+        calendarRepo = CalendarRepository(applicationContext)
+
+        // Stage 1 fix: keep screen dim/dream-managed rather than forced bright
         isInteractive = true
         isFullscreen = true
-        isScreenBright = true
+        isScreenBright = false
 
         window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, false)
@@ -94,41 +102,39 @@ class StandByDreamService : DreamService() {
             setContent {
                 val settings by prefs.settingsFlow.collectAsState(initial = currentSettings)
                 currentSettings = settings
+                val telemetry by batteryMonitor.telemetry.collectAsState()
+                val isDark by lightMonitor.isDark.collectAsState()
+                val nowPlaying by mediaBridge.state.collectAsState()
 
-                // Burn-in pixel shift: gentle 8-point orbit every 60 seconds
-                var shiftIndex by remember { mutableIntStateOf(0) }
-                LaunchedEffect(Unit) {
-                    while (true) {
-                        delay(60_000L)
-                        shiftIndex = (shiftIndex + 1) % 8
-                    }
+                val nightModeActive = settings.nightModeEnabled && isDark
+
+                LaunchedEffect(settings.nightModeLuxThreshold) {
+                    lightMonitor.updateThreshold(settings.nightModeLuxThreshold)
                 }
-                val shiftOffsets = remember {
-                    listOf(
-                        IntOffset(0, 0),
-                        IntOffset(6, 4),
-                        IntOffset(8, -4),
-                        IntOffset(0, -8),
-                        IntOffset(-6, -4),
-                        IntOffset(-8, 4),
-                        IntOffset(-4, 8),
-                        IntOffset(4, 6)
+
+                // Dynamic window dimming for Night Mode or Overheat Guard (> 40 C)
+                LaunchedEffect(nightModeActive, telemetry.isOverheating) {
+                    applyWindowBrightness(
+                        when {
+                            telemetry.isOverheating -> 0.06f
+                            nightModeActive -> 0.04f
+                            else -> WindowManager.LayoutParams.BRIGHTNESS_OVERRIDE_NONE
+                        }
                     )
                 }
 
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color.Black),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Box(modifier = Modifier.offset { shiftOffsets[shiftIndex] }) {
-                        ClassicAnalogFace(
-                            accentColor = Color(settings.accentColorArgb),
-                            modifier = Modifier.fillMaxSize()
-                        )
-                    }
-                }
+                StandByRootScreen(
+                    context = applicationContext,
+                    prefs = prefs,
+                    settings = settings,
+                    telemetry = telemetry,
+                    nowPlaying = nowPlaying,
+                    mediaBridge = mediaBridge,
+                    weatherRepo = weatherRepo,
+                    calendarRepo = calendarRepo,
+                    nightModeActive = nightModeActive,
+                    onExit = { finish() }
+                )
             }
         }
 
@@ -138,11 +144,15 @@ class StandByDreamService : DreamService() {
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         lifecycleOwner?.onStart()
+        if (::lightMonitor.isInitialized) lightMonitor.start()
+        if (::mediaBridge.isInitialized) mediaBridge.start()
     }
 
     override fun onDreamingStopped() {
-        super.onDreamingStopped()
+        if (::lightMonitor.isInitialized) lightMonitor.stop()
+        if (::mediaBridge.isInitialized) mediaBridge.stop()
         lifecycleOwner?.onStop()
+        super.onDreamingStopped()
     }
 
     override fun onDetachedFromWindow() {
@@ -150,9 +160,21 @@ class StandByDreamService : DreamService() {
             unregisterReceiver(powerReceiver)
             receiverRegistered = false
         }
+        if (::lightMonitor.isInitialized) lightMonitor.stop()
+        if (::mediaBridge.isInitialized) mediaBridge.stop()
         lifecycleOwner?.onDestroy()
         lifecycleOwner = null
         super.onDetachedFromWindow()
+    }
+
+    private fun applyWindowBrightness(level: Float) {
+        window?.let { win ->
+            val lp = win.attributes
+            if (lp.screenBrightness != level) {
+                lp.screenBrightness = level
+                win.attributes = lp
+            }
+        }
     }
 
     private fun isAllowedForPluggedType(plugged: Int, settings: StandBySettings): Boolean {

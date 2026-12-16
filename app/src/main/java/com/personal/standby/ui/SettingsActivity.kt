@@ -1,15 +1,15 @@
 package com.personal.standby.ui
 
+import android.Manifest
 import android.content.Intent
 import android.os.Bundle
 import android.provider.Settings
 import androidx.activity.ComponentActivity
+import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.compose.setContent
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
@@ -17,10 +17,12 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.layout.size
-import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.verticalScroll
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
@@ -30,8 +32,9 @@ import androidx.compose.runtime.getValue
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.prefs.StandByPreferences
@@ -49,9 +52,13 @@ class SettingsActivity : ComponentActivity() {
                 SettingsScreen(
                     prefs = prefs,
                     onOpenDreamSettings = {
-                        runCatching {
-                            startActivity(Intent(Settings.ACTION_DREAM_SETTINGS))
-                        }
+                        runCatching { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS)) }
+                    },
+                    onOpenNotificationAccess = {
+                        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                    },
+                    onOpenExactAlarmSettings = {
+                        runCatching { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) }
                     }
                 )
             }
@@ -62,65 +69,105 @@ class SettingsActivity : ComponentActivity() {
 @Composable
 private fun SettingsScreen(
     prefs: StandByPreferences,
-    onOpenDreamSettings: () -> Unit
+    onOpenDreamSettings: () -> Unit,
+    onOpenNotificationAccess: () -> Unit,
+    onOpenExactAlarmSettings: () -> Unit
 ) {
+    val context = LocalContext.current
     val settings by prefs.settingsFlow.collectAsState(initial = StandBySettings())
     val scope = rememberCoroutineScope()
 
-    val swatches = listOf(
-        0xFFFF6B35L, // Signal Orange
-        0xFFE63946L, // Crimson
-        0xFF3A86FFL, // Cobalt
-        0xFF2EC4B6L, // Teal
-        0xFFFFBE0BL, // Amber
-        0xFFFFFFFFL  // Pure White
-    )
+    val folderPicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocumentTree()
+    ) { uri ->
+        if (uri != null) {
+            runCatching {
+                context.contentResolver.takePersistableUriPermission(
+                    uri,
+                    Intent.FLAG_GRANT_READ_URI_PERMISSION
+                )
+            }
+            scope.launch { prefs.setPhotoTreeUri(uri.toString()) }
+        }
+    }
+
+    val permissionLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.RequestMultiplePermissions()
+    ) { }
 
     Column(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .verticalScroll(rememberScrollState())
             .padding(24.dp),
-        verticalArrangement = Arrangement.spacedBy(20.dp)
+        verticalArrangement = Arrangement.spacedBy(16.dp)
     ) {
-        Text(
-            text = "StandBy Settings",
-            color = Color.White,
-            fontSize = 26.sp
-        )
+        Text("StandBy Settings", color = Color.White, fontSize = 26.sp, fontWeight = FontWeight.Bold)
 
-        ToggleRow(
-            title = "Wired charging (USB / AC)",
-            checked = settings.allowWired,
-            onCheckedChange = { scope.launch { prefs.setAllowWired(it) } }
-        )
-
-        ToggleRow(
-            title = "Wireless charging",
-            checked = settings.allowWireless,
-            onCheckedChange = { scope.launch { prefs.setAllowWireless(it) } }
-        )
-
-        Text(text = "Second-hand & accent color", color = Color(0xFFCCCCCC), fontSize = 15.sp)
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            swatches.forEach { argb ->
-                val selected = settings.accentColorArgb == argb
-                Box(
-                    modifier = Modifier
-                        .size(38.dp)
-                        .clip(CircleShape)
-                        .background(Color(argb))
-                        .border(
-                            width = if (selected) 3.dp else 1.dp,
-                            color = if (selected) Color.White else Color(0xFF444444),
-                            shape = CircleShape
-                        )
-                        .clickable { scope.launch { prefs.setAccentColor(argb) } }
-                )
-            }
+        ToggleRow("Wired charging (USB / AC)", settings.allowWired) {
+            scope.launch { prefs.setAllowWired(it) }
+        }
+        ToggleRow("Wireless charging", settings.allowWireless) {
+            scope.launch { prefs.setAllowWireless(it) }
+        }
+        ToggleRow("Night Mode (ambient light red tint)", settings.nightModeEnabled) {
+            scope.launch { prefs.setNightModeEnabled(it) }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        Column {
+            Text(
+                text = "Night Mode threshold: ${settings.nightModeLuxThreshold.toInt()} lux",
+                color = Color(0xFFCCCCCC),
+                fontSize = 14.sp
+            )
+            Slider(
+                value = settings.nightModeLuxThreshold,
+                onValueChange = { scope.launch { prefs.setNightModeLuxThreshold(it) } },
+                valueRange = 1f..30f
+            )
+        }
+
+        OutlinedButton(
+            onClick = { folderPicker.launch(null) },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text(
+                if (settings.photoTreeUri.isBlank()) "Choose Photo Slideshow Folder"
+                else "Change Photo Slideshow Folder (Selected)"
+            )
+        }
+
+        OutlinedButton(
+            onClick = {
+                permissionLauncher.launch(
+                    arrayOf(
+                        Manifest.permission.ACCESS_COARSE_LOCATION,
+                        Manifest.permission.READ_CALENDAR,
+                        Manifest.permission.POST_NOTIFICATIONS
+                    )
+                )
+            },
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Grant Location, Calendar & Notification Permissions")
+        }
+
+        OutlinedButton(
+            onClick = onOpenNotificationAccess,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Grant Notification Access (Apple Music / Media)")
+        }
+
+        OutlinedButton(
+            onClick = onOpenExactAlarmSettings,
+            modifier = Modifier.fillMaxWidth()
+        ) {
+            Text("Allow Exact Alarms (Alarms & Timers)")
+        }
+
+        Spacer(modifier = Modifier.height(6.dp))
 
         Button(
             onClick = onOpenDreamSettings,
