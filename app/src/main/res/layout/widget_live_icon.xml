@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/bg_squircle_icon"
+    android:padding="4dp">
+
+    <AnalogClock
+        android:id="@+id/live_analog_icon"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:dial="@drawable/ic_clock_dial"
+        android:hand_hour="@drawable/ic_hand_hour"
+        android:hand_minute="@drawable/ic_hand_minute"
+        android:hand_second="@drawable/ic_hand_second" />
+</FrameLayout>

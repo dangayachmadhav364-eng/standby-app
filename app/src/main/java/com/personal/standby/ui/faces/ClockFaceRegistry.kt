@@ -8,9 +8,10 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.withFrameNanos
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
+import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
-import java.util.Calendar
 import java.util.TimeZone
+import kotlin.math.floor
 
 /**
  * Updates a LongState on every display VSync frame.
@@ -36,14 +37,31 @@ internal data class AnalogAngles(
     val seconds: Float
 )
 
-internal fun computeAnalogAngles(epochMillis: Long, timeZone: TimeZone = TimeZone.getDefault()): AnalogAngles {
+internal fun quantizeSubsecond(subsecond: Double, beatMode: BeatMode): Double {
+    val clamped = subsecond.coerceIn(0.0, 0.999999)
+    return when (beatMode) {
+        BeatMode.QUARTZ_1HZ -> 0.0
+        BeatMode.HIGH_BEAT_8HZ -> floor(clamped * 8.0) / 8.0
+        BeatMode.CONTINUOUS -> clamped
+    }
+}
+
+internal fun computeAnalogAngles(
+    epochMillis: Long,
+    beatMode: BeatMode = BeatMode.CONTINUOUS,
+    timeZone: TimeZone = TimeZone.getDefault()
+): AnalogAngles {
     val offset = timeZone.getOffset(epochMillis)
     val localMs = epochMillis + offset
     val dayMs = ((localMs % 86_400_000L) + 86_400_000L) % 86_400_000L
-    val totalSeconds = dayMs / 1000.0
-    val seconds = (totalSeconds % 60.0).toFloat()
-    val minutes = ((totalSeconds / 60.0) % 60.0).toFloat()
-    val hours = ((totalSeconds / 3600.0) % 12.0).toFloat()
+    val rawTotalSeconds = dayMs / 1000.0
+    val wholeSec = floor(rawTotalSeconds)
+    val frac = quantizeSubsecond(rawTotalSeconds - wholeSec, beatMode)
+    val quantizedTotalSeconds = wholeSec + frac
+
+    val seconds = (quantizedTotalSeconds % 60.0).toFloat()
+    val minutes = ((rawTotalSeconds / 60.0) % 60.0).toFloat()
+    val hours = ((rawTotalSeconds / 3600.0) % 12.0).toFloat()
     return AnalogAngles(hours, minutes, seconds)
 }
 
@@ -51,6 +69,7 @@ internal fun computeAnalogAngles(epochMillis: Long, timeZone: TimeZone = TimeZon
 fun StandByClockFaceHost(
     faceId: ClockFaceId,
     accentColor: Color,
+    beatMode: BeatMode,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     secondEpoch: Long,
@@ -61,33 +80,39 @@ fun StandByClockFaceHost(
     when (faceId) {
         ClockFaceId.CLASSIC -> ClassicAnalogFace(
             accentColor = accentColor,
+            beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
             modifier = modifier
         )
         ClockFaceId.MINIMAL -> MinimalAnalogFace(
             accentColor = accentColor,
+            beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             modifier = modifier
         )
         ClockFaceId.ROMAN -> RomanAnalogFace(
             accentColor = accentColor,
+            beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
             modifier = modifier
         )
         ClockFaceId.CHRONOGRAPH -> ChronographAnalogFace(
             accentColor = accentColor,
+            beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             modifier = modifier
         )
         ClockFaceId.RAILWAY -> RailwayAnalogFace(
             accentColor = accentColor,
+            beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             modifier = modifier
         )
         ClockFaceId.WORLD_TIME -> WorldTimeAnalogFace(
             accentColor = accentColor,
+            beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
             modifier = modifier

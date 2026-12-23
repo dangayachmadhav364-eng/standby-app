@@ -14,6 +14,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
@@ -54,6 +55,7 @@ class StandByDreamService : DreamService() {
 
     override fun onAttachedToWindow() {
         super.onAttachedToWindow()
+        ChargingPromptNotifier.cancel(applicationContext)
         prefs = StandByPreferences(applicationContext)
         currentSettings = runBlocking { prefs.settingsFlow.first() }
         batteryMonitor = BatteryMonitor(applicationContext)

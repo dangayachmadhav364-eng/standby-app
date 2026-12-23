@@ -3,6 +3,8 @@ package com.personal.standby.ui.pages
 import android.os.SystemClock
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -17,11 +19,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.foundation.Canvas
-import androidx.compose.ui.geometry.Offset
-import androidx.compose.ui.geometry.Size
-import androidx.compose.ui.graphics.Path
-import androidx.compose.material3.IconButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
@@ -33,16 +30,25 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
+import com.personal.standby.ui.components.MusicPlaceholderIcon
+import com.personal.standby.ui.components.PauseIcon
+import com.personal.standby.ui.components.PlayIcon
+import com.personal.standby.ui.components.SkipNextIcon
+import com.personal.standby.ui.components.SkipPreviousIcon
+import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -51,8 +57,11 @@ fun MediaPage(
     nowPlaying: NowPlayingState,
     mediaBridge: MediaControllerBridge,
     accentColor: Color,
+    nightModeActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    val onAccent = LumeColors.onAccentColor(accentColor)
     var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
 
     LaunchedEffect(nowPlaying) {
@@ -73,7 +82,7 @@ fun MediaPage(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .padding(28.dp),
+            .padding(start = 28.dp, top = 20.dp, end = 28.dp, bottom = 56.dp),
         contentAlignment = Alignment.Center
     ) {
         if (!nowPlaying.hasPermission) {
@@ -81,8 +90,8 @@ fun MediaPage(
                 Text("Notification Access Required", color = accentColor, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(8.dp))
                 Text(
-                    "Open StandBy Settings and grant Notification Access so Apple Music and media controls work here.",
-                    color = Color(0xFFAAAAAA),
+                    "Open Lume Settings and grant Notification Access so album art and media controls work here.",
+                    color = LumeColors.TextSecondary,
                     fontSize = 15.sp
                 )
             }
@@ -91,21 +100,24 @@ fun MediaPage(
 
         if (!nowPlaying.hasActiveSession) {
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("♪", color = accentColor, fontSize = 52.sp, fontWeight = FontWeight.Bold)
+                MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(64.dp))
                 Spacer(modifier = Modifier.height(10.dp))
-                Text("Nothing Playing", color = Color.White, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                Text("Start Apple Music or any player", color = Color(0xFF888888), fontSize = 15.sp)
+                Text("Nothing Playing", color = LumeColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
+                Text("Start Spotify, Apple Music, or any player", color = LumeColors.TextMuted, fontSize = 15.sp)
             }
             return@BoxWithConstraints
         }
 
         val isLandscape = maxWidth > maxHeight
+        val artSize = if (isLandscape) (maxHeight.value * 0.62f).coerceIn(132f, 204f).dp else 172.dp
+
         val artBlock: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
-                    .size(if (isLandscape) 210.dp else 180.dp)
+                    .size(artSize)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF161616)),
+                    .background(LumeColors.CardSurface)
+                    .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(22.dp)),
                 contentAlignment = Alignment.Center
             ) {
                 if (nowPlaying.albumArt != null) {
@@ -113,10 +125,12 @@ fun MediaPage(
                         bitmap = nowPlaying.albumArt.asImageBitmap(),
                         contentDescription = "Album art",
                         contentScale = ContentScale.Crop,
-                        modifier = Modifier.fillMaxSize()
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (nightModeActive) 0.45f else 1f)
                     )
                 } else {
-                    Text("♪", color = accentColor, fontSize = 64.sp, fontWeight = FontWeight.Bold)
+                    MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(64.dp))
                 }
             }
         }
@@ -124,23 +138,32 @@ fun MediaPage(
         val controlsBlock: @Composable () -> Unit = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
                 Text(
+                    text = "NOW PLAYING",
+                    color = LumeColors.TextSecondary,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Text(
                     text = nowPlaying.title,
-                    color = Color.White,
-                    fontSize = 28.sp,
+                    color = LumeColors.TextPrimary,
+                    fontSize = 26.sp,
                     fontWeight = FontWeight.Bold,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Text(
-                    text = nowPlaying.artist,
-                    color = accentColor,
-                    fontSize = 18.sp,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
+                if (nowPlaying.artist.isNotBlank()) {
+                    Text(
+                        text = nowPlaying.artist,
+                        color = accentColor,
+                        fontSize = 16.sp,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
 
                 val dur = nowPlaying.durationMs.coerceAtLeast(1L)
                 Slider(
@@ -153,36 +176,74 @@ fun MediaPage(
                     colors = SliderDefaults.colors(
                         thumbColor = accentColor,
                         activeTrackColor = accentColor,
-                        inactiveTrackColor = Color(0xFF333333)
+                        inactiveTrackColor = Color(0xFF282834)
                     )
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatDuration(livePosMs), color = Color(0xFF888888), fontSize = 12.sp)
-                    Text(formatDuration(nowPlaying.durationMs), color = Color(0xFF888888), fontSize = 12.sp)
+                    Text(formatDuration(livePosMs), color = LumeColors.TextMuted, fontSize = 12.sp)
+                    Text(formatDuration(nowPlaying.durationMs), color = LumeColors.TextMuted, fontSize = 12.sp)
                 }
 
                 Row(
-                    modifier = Modifier.fillMaxWidth(),
-                    horizontalArrangement = Arrangement.SpaceEvenly,
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .padding(top = 4.dp),
+                    horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    IconButton(onClick = { mediaBridge.previous() }, modifier = Modifier.size(64.dp)) {
-                        Text("⏮", color = Color.White, fontSize = 32.sp)
-                    }
-                    IconButton(
-                        onClick = { mediaBridge.playPause() },
+                    Box(
                         modifier = Modifier
-                            .size(72.dp)
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(LumeColors.ElevatedSurface)
+                            .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                mediaBridge.previous()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SkipPreviousIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(24.dp))
+                    }
+
+                    Spacer(modifier = Modifier.width(24.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(64.dp)
                             .clip(CircleShape)
                             .background(accentColor)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                mediaBridge.playPause()
+                            },
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(if (nowPlaying.isPlaying) "❚❚" else "▶", color = Color.Black, fontSize = 28.sp, fontWeight = FontWeight.Bold)
+                        if (nowPlaying.isPlaying) {
+                            PauseIcon(color = onAccent, modifier = Modifier.size(26.dp))
+                        } else {
+                            PlayIcon(color = onAccent, modifier = Modifier.size(26.dp))
+                        }
                     }
-                    IconButton(onClick = { mediaBridge.next() }, modifier = Modifier.size(64.dp)) {
-                        Text("⏭", color = Color.White, fontSize = 32.sp)
+
+                    Spacer(modifier = Modifier.width(24.dp))
+
+                    Box(
+                        modifier = Modifier
+                            .size(54.dp)
+                            .clip(CircleShape)
+                            .background(LumeColors.ElevatedSurface)
+                            .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                mediaBridge.next()
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        SkipNextIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(24.dp))
                     }
                 }
             }
@@ -195,7 +256,7 @@ fun MediaPage(
                 horizontalArrangement = Arrangement.Center
             ) {
                 artBlock()
-                Spacer(modifier = Modifier.width(36.dp))
+                Spacer(modifier = Modifier.width(32.dp))
                 Box(modifier = Modifier.weight(1f)) { controlsBlock() }
             }
         } else {
@@ -204,7 +265,7 @@ fun MediaPage(
                 verticalArrangement = Arrangement.Center
             ) {
                 artBlock()
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
                 controlsBlock()
             }
         }

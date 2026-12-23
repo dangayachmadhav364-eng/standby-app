@@ -1,4 +1,5 @@
 <resources>
-    <string name="app_name">StandBy</string>
-    <string name="media_listener_label">StandBy Media Control</string>
+    <string name="app_name">Lume</string>
+    <string name="widget_name">Lume Live Clock</string>
+    <string name="media_listener_label">Lume Media &amp; Charging Trigger</string>
 </resources>

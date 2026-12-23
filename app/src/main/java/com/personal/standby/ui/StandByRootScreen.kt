@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -40,8 +41,8 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
-import androidx.compose.ui.graphics.BlendMode
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.text.font.FontWeight
@@ -53,12 +54,13 @@ import com.personal.standby.alarm.AlarmScheduler
 import com.personal.standby.alarm.AlarmStateBus
 import com.personal.standby.data.BatteryTelemetry
 import com.personal.standby.data.BixbyLauncher
+import com.personal.standby.data.CalendarEventItem
 import com.personal.standby.data.CalendarRepository
-import com.personal.standby.data.NextCalendarEvent
 import com.personal.standby.data.WeatherRepository
 import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
+import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
@@ -66,11 +68,13 @@ import com.personal.standby.prefs.WidgetType
 import com.personal.standby.ui.components.AlarmsTimersOverlay
 import com.personal.standby.ui.components.ChargingPanelOverlay
 import com.personal.standby.ui.components.StopwatchCard
+import com.personal.standby.ui.components.TuneIcon
 import com.personal.standby.ui.faces.StandByClockFaceHost
 import com.personal.standby.ui.faces.rememberFrameTimeState
 import com.personal.standby.ui.pages.MediaPage
 import com.personal.standby.ui.pages.PhotosPage
 import com.personal.standby.ui.pages.WidgetsPage
+import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -93,15 +97,15 @@ fun StandByRootScreen(
     onExit: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
-    val accentColor = if (nightModeActive) Color(0xFFB71C1C) else Color(settings.accentColorArgb)
+    val accentColor = if (nightModeActive) LumeColors.NightCrimson else Color(settings.accentColorArgb)
 
-    // Single VSync frame ticker — passed as a lambda so analog faces read it ONLY in Canvas draw phase
+    // Single VSync frame ticker — analog faces read it ONLY in Canvas draw phase
     val frameTimeState = rememberFrameTimeState()
     val minuteEpoch by remember { derivedStateOf { frameTimeState.value / 60_000L } }
     val secondEpoch by remember { derivedStateOf { frameTimeState.value / 1000L } }
 
     var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
-    var nextEvent by remember { mutableStateOf<NextCalendarEvent?>(null) }
+    var upcomingEvents by remember { mutableStateOf<List<CalendarEventItem>>(emptyList()) }
     var bixbyStatus by remember { mutableStateOf<String?>(null) }
     var activeOverlay by remember { mutableStateOf(ActiveOverlay.NONE) }
 
@@ -112,7 +116,7 @@ fun StandByRootScreen(
         ms?.let { SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(it)) }
     }
 
-    // Periodic Weather (30 min) & Calendar (5 min) refresh
+    // Periodic Weather (30 min) & deduplicated Calendar (3 min) refresh
     LaunchedEffect(Unit) {
         while (true) {
             weather = weatherRepo.getWeather(forceRefresh = false)
@@ -121,14 +125,18 @@ fun StandByRootScreen(
     }
     LaunchedEffect(Unit) {
         while (true) {
-            nextEvent = calendarRepo.getNextEvent()
-            delay(5 * 60 * 1000L)
+            upcomingEvents = calendarRepo.getUpcomingEvents(limit = 5)
+            delay(3 * 60 * 1000L)
         }
     }
 
-    // Burn-in protection: shift pixels every 60 seconds
+    // Burn-in protection: shift pixels every 60 seconds when enabled
     var shiftIndex by remember { mutableIntStateOf(0) }
-    LaunchedEffect(Unit) {
+    LaunchedEffect(settings.burnInProtectionEnabled) {
+        if (!settings.burnInProtectionEnabled) {
+            shiftIndex = 0
+            return@LaunchedEffect
+        }
         while (true) {
             delay(60_000L)
             shiftIndex = (shiftIndex + 1) % 8
@@ -136,17 +144,28 @@ fun StandByRootScreen(
     }
     val shiftOffsets = remember {
         listOf(
-            IntOffset(0, 0), IntOffset(6, 4), IntOffset(8, -4), IntOffset(0, -8),
-            IntOffset(-6, -4), IntOffset(-8, 4), IntOffset(-4, 8), IntOffset(4, 6)
+            IntOffset(0, 0), IntOffset(4, 3), IntOffset(4, -3), IntOffset(0, -4),
+            IntOffset(-4, -3), IntOffset(-4, 3), IntOffset(-3, 4), IntOffset(3, 4)
         )
     }
 
-    val horizontalPagerState = rememberPagerState(initialPage = 0, pageCount = { 4 })
+    val horizontalPagerState = rememberPagerState(
+        initialPage = settings.defaultPage.coerceIn(0, 3),
+        pageCount = { 4 }
+    )
     val allFaces = remember { ClockFaceId.entries }
     val verticalFacePagerState = rememberPagerState(
         initialPage = allFaces.indexOf(settings.selectedFace).coerceAtLeast(0),
         pageCount = { allFaces.size }
     )
+
+    // Sync vertical face pager when preference updates externally (e.g. from Settings)
+    LaunchedEffect(settings.selectedFace) {
+        val target = allFaces.indexOf(settings.selectedFace).coerceAtLeast(0)
+        if (verticalFacePagerState.currentPage != target) {
+            verticalFacePagerState.scrollToPage(target)
+        }
+    }
 
     // Persist vertical face swipe choice
     LaunchedEffect(verticalFacePagerState.settledPage) {
@@ -160,22 +179,17 @@ fun StandByRootScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            // Stage 1 fix: double-tap anywhere on background to exit StandBy
             .pointerInput(Unit) {
                 detectTapGestures(
                     onDoubleTap = { onExit() },
-                    onLongPress = {
-                        if (horizontalPagerState.currentPage == 0) {
-                            activeOverlay = ActiveOverlay.FACE_PICKER
-                        }
-                    }
+                    onLongPress = { activeOverlay = ActiveOverlay.FACE_PICKER }
                 )
             }
     ) {
         Box(
             modifier = Modifier
                 .fillMaxSize()
-                .offset { shiftOffsets[shiftIndex] }
+                .offset { if (settings.burnInProtectionEnabled) shiftOffsets[shiftIndex] else IntOffset.Zero }
         ) {
             HorizontalPager(
                 state = horizontalPagerState,
@@ -190,6 +204,7 @@ fun StandByRootScreen(
                             StandByClockFaceHost(
                                 faceId = allFaces[faceIdx],
                                 accentColor = accentColor,
+                                beatMode = settings.beatMode,
                                 timeMillisProvider = { frameTimeState.value },
                                 minuteEpoch = minuteEpoch,
                                 secondEpoch = secondEpoch,
@@ -205,12 +220,16 @@ fun StandByRootScreen(
                             leftWidget = settings.leftWidget,
                             rightWidget = settings.rightWidget,
                             accentColor = accentColor,
+                            beatMode = settings.beatMode,
                             timeMillisProvider = { frameTimeState.value },
                             minuteEpoch = minuteEpoch,
                             weather = weather,
-                            nextEvent = nextEvent,
+                            upcomingEvents = upcomingEvents,
                             nextAlarmLabel = nextAlarmLabel,
                             telemetry = telemetry,
+                            nowPlaying = nowPlaying,
+                            mediaBridge = mediaBridge,
+                            nightModeActive = nightModeActive,
                             onCycleLeft = {
                                 val next = WidgetType.entries[(settings.leftWidget.ordinal + 1) % WidgetType.entries.size]
                                 scope.launch { prefs.setLeftWidget(next) }
@@ -227,7 +246,8 @@ fun StandByRootScreen(
                         MediaPage(
                             nowPlaying = nowPlaying,
                             mediaBridge = mediaBridge,
-                            accentColor = accentColor
+                            accentColor = accentColor,
+                            nightModeActive = nightModeActive
                         )
                     }
 
@@ -244,25 +264,68 @@ fun StandByRootScreen(
             }
         }
 
-        // Subtle ambient bottom action bar (Alarms, Stopwatch, Charging, Bixby)
-        Row(
+        // Discreet top-left Dial & Movement Switcher trigger (44dp touch target)
+        Box(
+            modifier = Modifier
+                .align(Alignment.TopStart)
+                .padding(12.dp)
+                .size(44.dp)
+                .alpha(0.55f)
+                .clip(CircleShape)
+                .background(LumeColors.ElevatedSurface)
+                .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
+                .clickable { activeOverlay = ActiveOverlay.FACE_PICKER },
+            contentAlignment = Alignment.Center
+        ) {
+            TuneIcon(
+                color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextPrimary,
+                modifier = Modifier.size(18.dp)
+            )
+        }
+
+        // Bottom HUD: Subtle page indicator dots + ambient utility pill bar
+        Column(
             modifier = Modifier
                 .align(Alignment.BottomCenter)
-                .padding(bottom = 10.dp)
-                .clip(RoundedCornerShape(24.dp))
-                .background(Color(0x99121212))
-                .padding(horizontal = 14.dp, vertical = 6.dp),
-            horizontalArrangement = Arrangement.spacedBy(16.dp),
-            verticalAlignment = Alignment.CenterVertically
+                .padding(bottom = 8.dp),
+            horizontalAlignment = Alignment.CenterHorizontally,
+            verticalArrangement = Arrangement.spacedBy(5.dp)
         ) {
-            PillAction("Alarms", accentColor) { activeOverlay = ActiveOverlay.ALARMS }
-            PillAction("Stopwatch", Color(0xFFCCCCCC)) { activeOverlay = ActiveOverlay.STOPWATCH }
-            PillAction(
-                String.format(Locale.US, "%.0fW • %d%%", telemetry.watts, telemetry.percent),
-                if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFCCCCCC)
-            ) { activeOverlay = ActiveOverlay.CHARGING }
-            PillAction("Bixby", Color(0xFF64B5F6)) {
-                bixbyStatus = BixbyLauncher.launch(context)
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                for (i in 0..3) {
+                    val selected = horizontalPagerState.currentPage == i
+                    Box(
+                        modifier = Modifier
+                            .width(if (selected) 18.dp else 6.dp)
+                            .height(5.dp)
+                            .clip(RoundedCornerShape(99.dp))
+                            .background(if (selected) accentColor else Color(0xFF383846))
+                            .clickable { scope.launch { horizontalPagerState.animateScrollToPage(i) } }
+                    )
+                }
+            }
+
+            Row(
+                modifier = Modifier
+                    .clip(RoundedCornerShape(24.dp))
+                    .background(Color(0xB8101015))
+                    .border(1.dp, Color(0xFF24242E), RoundedCornerShape(24.dp))
+                    .padding(horizontal = 14.dp, vertical = 5.dp),
+                horizontalArrangement = Arrangement.spacedBy(16.dp),
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                PillAction("Alarms", accentColor) { activeOverlay = ActiveOverlay.ALARMS }
+                PillAction("Stopwatch", Color(0xFFCCCCCC)) { activeOverlay = ActiveOverlay.STOPWATCH }
+                PillAction(
+                    String.format(Locale.US, "%.0fW · %d%%", telemetry.watts, telemetry.percent),
+                    if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFCCCCCC)
+                ) { activeOverlay = ActiveOverlay.CHARGING }
+                PillAction("Bixby", Color(0xFF64B5F6)) {
+                    bixbyStatus = BixbyLauncher.launch(context)
+                }
             }
         }
 
@@ -285,19 +348,22 @@ fun StandByRootScreen(
             )
         }
 
-        // Overlays inside DreamService
+        // Overlays
         when (activeOverlay) {
             ActiveOverlay.FACE_PICKER -> {
                 FaceAndColorPickerOverlay(
                     selectedFace = settings.selectedFace,
                     selectedAccent = settings.accentColorArgb,
+                    selectedBeat = settings.beatMode,
                     onPickFace = { face ->
                         scope.launch {
                             prefs.setSelectedFace(face)
+                            horizontalPagerState.scrollToPage(0)
                             verticalFacePagerState.scrollToPage(allFaces.indexOf(face))
                         }
                     },
                     onPickAccent = { argb -> scope.launch { prefs.setAccentColor(argb) } },
+                    onPickBeat = { mode -> scope.launch { prefs.setBeatMode(mode) } },
                     onClose = { activeOverlay = ActiveOverlay.NONE }
                 )
             }
@@ -341,8 +407,9 @@ fun StandByRootScreen(
             ActiveOverlay.NONE -> Unit
         }
 
-        // In-Dream Ringing Alarm/Timer Banner (Stop / Snooze with zero full-screen Activity)
+        // In-Dream Ringing Alarm/Timer Banner
         ringingAlert?.let { alert ->
+            val onAccent = LumeColors.onAccentColor(accentColor)
             Box(
                 modifier = Modifier
                     .fillMaxSize()
@@ -391,7 +458,7 @@ fun StandByRootScreen(
                             colors = ButtonDefaults.buttonColors(containerColor = accentColor),
                             modifier = Modifier.height(64.dp)
                         ) {
-                            Text("STOP", color = Color.Black, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                            Text("STOP", color = onAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
                         }
                     }
                 }
@@ -426,68 +493,130 @@ private fun PillAction(label: String, color: Color, onClick: () -> Unit) {
 private fun FaceAndColorPickerOverlay(
     selectedFace: ClockFaceId,
     selectedAccent: Long,
+    selectedBeat: BeatMode,
     onPickFace: (ClockFaceId) -> Unit,
     onPickAccent: (Long) -> Unit,
+    onPickBeat: (BeatMode) -> Unit,
     onClose: () -> Unit
 ) {
-    val swatches = listOf(
-        0xFFFF6B35L, 0xFFE63946L, 0xFF3A86FFL,
-        0xFF2EC4B6L, 0xFFFFBE0BL, 0xFFB388FFL, 0xFFFFFFFFL
-    )
+    val activeAccent = Color(selectedAccent)
+    val onAccent = LumeColors.onAccentColor(activeAccent)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xEE000000))
-            .padding(24.dp),
+            .background(Color(0xE8000000))
+            .padding(20.dp),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
-                .fillMaxWidth()
-                .background(Color(0xFF141414), RoundedCornerShape(22.dp))
-                .padding(20.dp),
-            verticalArrangement = Arrangement.spacedBy(16.dp)
+                .fillMaxWidth(0.92f)
+                .clip(RoundedCornerShape(24.dp))
+                .background(LumeColors.CardSurface)
+                .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(24.dp))
+                .padding(18.dp),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Customize Clock Face", color = Color.White, fontSize = 20.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = onClose) { Text("Done", color = Color.White) }
+                Text("Customize Lume", color = LumeColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(activeAccent)
+                        .clickable { onClose() }
+                        .padding(horizontal = 18.dp, vertical = 9.dp)
+                ) {
+                    Text("DONE", color = onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                }
             }
 
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
+            // 9 Clock Faces Row
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
                 items(ClockFaceId.entries) { face ->
                     val active = face == selectedFace
                     Box(
                         modifier = Modifier
                             .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) Color(selectedAccent) else Color(0xFF242424))
+                            .background(if (active) Color(0xFF242430) else LumeColors.ElevatedSurface)
+                            .border(
+                                width = if (active) 2.dp else 1.dp,
+                                color = if (active) activeAccent else LumeColors.CardBorder,
+                                shape = RoundedCornerShape(14.dp)
+                            )
                             .clickable { onPickFace(face) }
-                            .padding(horizontal = 16.dp, vertical = 12.dp)
+                            .padding(horizontal = 14.dp, vertical = 11.dp)
                     ) {
                         Text(
                             text = face.displayName,
-                            color = if (active) Color.Black else Color.White,
+                            color = if (active) Color.White else LumeColors.TextSecondary,
+                            fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
                     }
                 }
             }
 
-            Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-                swatches.forEach { argb ->
-                    val active = argb == selectedAccent
-                    Box(
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(CircleShape)
-                            .background(Color(argb))
-                            .border(if (active) 3.dp else 1.dp, if (active) Color.White else Color(0xFF444444), CircleShape)
-                            .clickable { onPickAccent(argb) }
-                    )
+            // Accents + Beat Movement Row
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                    LumeColors.AccentSwatches.forEach { (_, argb) ->
+                        val active = argb == selectedAccent
+                        Box(
+                            modifier = Modifier
+                                .size(40.dp)
+                                .clickable { onPickAccent(argb) },
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(28.dp)
+                                    .clip(CircleShape)
+                                    .background(Color(argb))
+                                    .border(
+                                        if (active) 3.dp else 1.dp,
+                                        if (active) Color.White else Color(0xFF3E3E4A),
+                                        CircleShape
+                                    )
+                            )
+                        }
+                    }
+                }
+
+                // Segmented 1Hz | 8Hz | Sweep selector
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(LumeColors.ElevatedSurface)
+                        .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(14.dp))
+                        .padding(3.dp),
+                    horizontalArrangement = Arrangement.spacedBy(4.dp)
+                ) {
+                    BeatMode.entries.forEach { mode ->
+                        val active = mode == selectedBeat
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(11.dp))
+                                .background(if (active) activeAccent else Color.Transparent)
+                                .clickable { onPickBeat(mode) }
+                                .padding(horizontal = 12.dp, vertical = 8.dp)
+                        ) {
+                            Text(
+                                text = mode.displayName,
+                                color = if (active) onAccent else LumeColors.TextSecondary,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+                    }
                 }
             }
         }

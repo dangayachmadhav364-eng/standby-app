@@ -34,7 +34,7 @@ class AlarmRingingService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         val id = intent?.getIntExtra(AlarmReceiver.EXTRA_ID, 0) ?: 0
-        val label = intent?.getStringExtra(AlarmReceiver.EXTRA_LABEL) ?: "StandBy Alarm"
+        val label = intent?.getStringExtra(AlarmReceiver.EXTRA_LABEL) ?: "Lume Alarm"
         val isTimer = intent?.getBooleanExtra(AlarmReceiver.EXTRA_IS_TIMER, false) ?: false
         val snoozeMin = intent?.getIntExtra(AlarmReceiver.EXTRA_SNOOZE_MIN, 9) ?: 9
 
@@ -97,7 +97,7 @@ class AlarmRingingService : Service() {
         val nm = getSystemService(Context.NOTIFICATION_SERVICE) as NotificationManager
         val channel = NotificationChannel(
             CHANNEL_ID,
-            "StandBy Alarms & Timers",
+            "Lume Alarms & Timers",
             NotificationManager.IMPORTANCE_HIGH
         ).apply {
             description = "Active ringing alarms and timers"

@@ -14,5 +14,5 @@ dependencyResolutionManagement {
     }
 }
 
-rootProject.name = "StandBy"
+rootProject.name = "Lume"
 include(":app")

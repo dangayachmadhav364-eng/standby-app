@@ -3,14 +3,26 @@ package com.personal.standby.media
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
+import android.graphics.BitmapFactory
+import android.graphics.ImageDecoder
+import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
+import android.net.Uri
+import android.os.Handler
+import android.os.Looper
+import android.os.SystemClock
 import android.provider.Settings
+import android.service.notification.NotificationListenerService
+import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
+import java.net.HttpURLConnection
+import java.net.URL
+import java.util.concurrent.Executors
 
 data class NowPlayingState(
     val hasPermission: Boolean = false,
@@ -28,10 +40,13 @@ data class NowPlayingState(
 
 class MediaControllerBridge(private val context: Context) {
 
+    private val appContext = context.applicationContext
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private val artExecutor = Executors.newSingleThreadExecutor()
     private val sessionManager =
-        context.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
+        appContext.getSystemService(Context.MEDIA_SESSION_SERVICE) as MediaSessionManager
     private val listenerComponent =
-        ComponentName(context, StandByNotificationListenerService::class.java)
+        ComponentName(appContext, StandByNotificationListenerService::class.java)
 
     private val _state = MutableStateFlow(NowPlayingState())
     val state: StateFlow<NowPlayingState> = _state.asStateFlow()
@@ -39,9 +54,15 @@ class MediaControllerBridge(private val context: Context) {
     private var activeController: MediaController? = null
     private var started = false
 
+    @Volatile private var lastLoadedUri: String? = null
+    @Volatile private var lastLoadedUriBitmap: Bitmap? = null
+
     private val controllerCallback = object : MediaController.Callback() {
         override fun onPlaybackStateChanged(state: PlaybackState?) = publishFromController()
         override fun onMetadataChanged(metadata: MediaMetadata?) = publishFromController()
+        override fun onSessionDestroyed() {
+            mainHandler.post { refreshSessions() }
+        }
     }
 
     private val sessionsListener =
@@ -51,21 +72,35 @@ class MediaControllerBridge(private val context: Context) {
 
     fun isNotificationAccessGranted(): Boolean {
         val enabled = Settings.Secure.getString(
-            context.contentResolver,
+            appContext.contentResolver,
             "enabled_notification_listeners"
         ) ?: return false
-        return enabled.contains(context.packageName)
+        return enabled.contains(listenerComponent.flattenToString()) ||
+            enabled.contains(appContext.packageName)
+    }
+
+    fun requestListenerRebindIfPermitted() {
+        if (!isNotificationAccessGranted()) return
+        runCatching {
+            NotificationListenerService.requestRebind(listenerComponent)
+        }
     }
 
     fun start() {
-        if (started) return
         val granted = isNotificationAccessGranted()
         if (!granted) {
             _state.value = NowPlayingState(hasPermission = false)
             return
         }
+        MediaNotificationBridge.setMediaUpdateCallback {
+            mainHandler.post { refreshSessions() }
+        }
+        if (started) {
+            refreshSessions()
+            return
+        }
         runCatching {
-            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent)
+            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, mainHandler)
             val controllers = sessionManager.getActiveSessions(listenerComponent)
             bindBestController(controllers)
             started = true
@@ -74,7 +109,19 @@ class MediaControllerBridge(private val context: Context) {
         }
     }
 
+    fun refreshSessions() {
+        if (!isNotificationAccessGranted()) {
+            _state.value = NowPlayingState(hasPermission = false)
+            return
+        }
+        runCatching {
+            val controllers = sessionManager.getActiveSessions(listenerComponent)
+            bindBestController(controllers)
+        }
+    }
+
     fun stop() {
+        MediaNotificationBridge.setMediaUpdateCallback(null)
         if (!started) return
         runCatching {
             activeController?.unregisterCallback(controllerCallback)
@@ -85,56 +132,213 @@ class MediaControllerBridge(private val context: Context) {
     }
 
     fun playPause() {
-        val ctrl = activeController ?: return
-        val playing = ctrl.playbackState?.state == PlaybackState.STATE_PLAYING
-        if (playing) ctrl.transportControls.pause() else ctrl.transportControls.play()
+        if (activeController == null) refreshSessions()
+        val ctrl = activeController
+        if (ctrl == null) {
+            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            return
+        }
+        val pb = ctrl.playbackState
+        val playing = pb?.state == PlaybackState.STATE_PLAYING ||
+            pb?.state == PlaybackState.STATE_BUFFERING
+        val actions = pb?.actions ?: 0L
+
+        val handled = when {
+            playing && (actions and PlaybackState.ACTION_PAUSE) != 0L -> {
+                ctrl.transportControls.pause()
+                true
+            }
+            !playing && (actions and PlaybackState.ACTION_PLAY) != 0L -> {
+                ctrl.transportControls.play()
+                true
+            }
+            (actions and PlaybackState.ACTION_PLAY_PAUSE) != 0L -> {
+                dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
+            else -> {
+                // Single fallback dispatch only (prevents double-toggle)
+                if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                    if (playing) ctrl.transportControls.pause() else ctrl.transportControls.play()
+                }
+                true
+            }
+        }
+        if (!handled) {
+            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+        }
     }
 
     fun next() {
-        activeController?.transportControls?.skipToNext()
+        if (activeController == null) refreshSessions()
+        val ctrl = activeController
+        if (ctrl == null) {
+            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            return
+        }
+        val actions = ctrl.playbackState?.actions ?: 0L
+        if ((actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L || actions == 0L) {
+            ctrl.transportControls.skipToNext()
+        } else if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_NEXT)) {
+            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        }
     }
 
     fun previous() {
-        activeController?.transportControls?.skipToPrevious()
+        if (activeController == null) refreshSessions()
+        val ctrl = activeController
+        if (ctrl == null) {
+            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            return
+        }
+        val actions = ctrl.playbackState?.actions ?: 0L
+        if ((actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L || actions == 0L) {
+            ctrl.transportControls.skipToPrevious()
+        } else if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
+            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        }
     }
 
     fun seekTo(posMs: Long) {
         activeController?.transportControls?.seekTo(posMs.coerceAtLeast(0L))
     }
 
+    private fun dispatchControllerKey(ctrl: MediaController, keyCode: Int): Boolean {
+        val now = SystemClock.uptimeMillis()
+        val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
+        val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
+        val okDown = runCatching { ctrl.dispatchMediaButtonEvent(down) }.getOrDefault(false)
+        val okUp = runCatching { ctrl.dispatchMediaButtonEvent(up) }.getOrDefault(false)
+        return okDown || okUp
+    }
+
+    private fun dispatchSystemMediaKey(keyCode: Int) {
+        runCatching {
+            val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
+            val now = SystemClock.uptimeMillis()
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
+            am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
+        }
+    }
+
     private fun bindBestController(controllers: List<MediaController>) {
-        activeController?.unregisterCallback(controllerCallback)
         val chosen = controllers.firstOrNull {
-            it.playbackState?.state == PlaybackState.STATE_PLAYING
+            val s = it.playbackState?.state
+            s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_BUFFERING
+        } ?: controllers.firstOrNull {
+            (it.playbackState?.actions ?: 0L) != 0L
         } ?: controllers.firstOrNull()
 
-        activeController = chosen
-        chosen?.registerCallback(controllerCallback)
+        if (activeController?.sessionToken != chosen?.sessionToken) {
+            runCatching { activeController?.unregisterCallback(controllerCallback) }
+            activeController = chosen
+            runCatching { chosen?.registerCallback(controllerCallback, mainHandler) }
+        }
         publishFromController()
     }
 
     private fun publishFromController() {
         val ctrl = activeController
         if (ctrl == null) {
+            lastLoadedUri = null
+            lastLoadedUriBitmap = null
             _state.value = NowPlayingState(hasPermission = true, hasActiveSession = false)
             return
         }
         val meta = ctrl.metadata
         val pb = ctrl.playbackState
-        val art = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
+
+        // Tier 1: Direct Bitmap in MediaMetadata
+        val directArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
             ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_ART)
-        _state.value = NowPlayingState(
+            ?: meta?.getBitmap(MediaMetadata.METADATA_KEY_DISPLAY_ICON)
+
+        // Tier 2: Cached URI bitmap
+        val artUriStr = meta?.getString(MediaMetadata.METADATA_KEY_ALBUM_ART_URI)
+            ?.takeIf { it.isNotBlank() }
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ART_URI)?.takeIf { it.isNotBlank() }
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_ICON_URI)?.takeIf { it.isNotBlank() }
+
+        // Tier 3: Notification LargeIcon fallback (Spotify / Apple Music / YouTube Music)
+        val notifArt = if (directArt == null) {
+            MediaNotificationBridge.getLargeIcon(ctrl.packageName)
+        } else {
+            null
+        }
+
+        val immediateArt = directArt
+            ?: (if (artUriStr != null && artUriStr == lastLoadedUri) lastLoadedUriBitmap else null)
+            ?: notifArt
+
+        val isPlayingNow = pb?.state == PlaybackState.STATE_PLAYING ||
+            pb?.state == PlaybackState.STATE_BUFFERING
+
+        val next = NowPlayingState(
             hasPermission = true,
             hasActiveSession = true,
             packageName = ctrl.packageName,
-            title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE) ?: "Unknown Track",
-            artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST) ?: "",
-            albumArt = art,
-            isPlaying = pb?.state == PlaybackState.STATE_PLAYING,
+            title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+                ?: "Unknown Track",
+            artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }
+                ?: "",
+            albumArt = immediateArt,
+            isPlaying = isPlayingNow,
             positionMs = pb?.position ?: 0L,
-            durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION) ?: 0L,
+            durationMs = meta?.getLong(MediaMetadata.METADATA_KEY_DURATION)?.coerceAtLeast(0L) ?: 0L,
             playbackSpeed = pb?.playbackSpeed ?: 1f,
-            lastPositionUpdateElapsedMs = pb?.lastPositionUpdateTime ?: 0L
+            lastPositionUpdateElapsedMs = pb?.lastPositionUpdateTime ?: SystemClock.elapsedRealtime()
         )
+        _state.value = next
+
+        // Async Tier 2 URI load when direct bitmap is absent and URI changed
+        if (directArt == null && artUriStr != null && artUriStr != lastLoadedUri) {
+            val expectedToken = ctrl.sessionToken
+            artExecutor.execute {
+                val decoded = loadBitmapFromUri(artUriStr)
+                if (decoded != null && activeController?.sessionToken == expectedToken) {
+                    lastLoadedUri = artUriStr
+                    lastLoadedUriBitmap = decoded
+                    _state.value = _state.value.copy(albumArt = decoded)
+                }
+            }
+        }
+    }
+
+    private fun loadBitmapFromUri(uriString: String): Bitmap? {
+        return try {
+            val uri = Uri.parse(uriString)
+            when (uri.scheme?.lowercase()) {
+                "http", "https" -> {
+                    val conn = (URL(uriString).openConnection() as HttpURLConnection).apply {
+                        connectTimeout = 5000
+                        readTimeout = 5000
+                        instanceFollowRedirects = true
+                    }
+                    try {
+                        conn.inputStream.use { BitmapFactory.decodeStream(it) }
+                    } finally {
+                        conn.disconnect()
+                    }
+                }
+                else -> {
+                    val src = ImageDecoder.createSource(appContext.contentResolver, uri)
+                    ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
+                        val maxDim = 320
+                        val w = info.size.width
+                        val h = info.size.height
+                        if (w > maxDim || h > maxDim) {
+                            val ratio = maxDim.toFloat() / maxOf(w, h).toFloat()
+                            decoder.setTargetSize(
+                                (w * ratio).toInt().coerceAtLeast(1),
+                                (h * ratio).toInt().coerceAtLeast(1)
+                            )
+                        }
+                        decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
+                    }
+                }
+            }
+        } catch (_: Exception) {
+            null
+        }
     }
 }

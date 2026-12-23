@@ -5,6 +5,7 @@ import androidx.datastore.preferences.core.booleanPreferencesKey
 import androidx.datastore.preferences.core.doublePreferencesKey
 import androidx.datastore.preferences.core.edit
 import androidx.datastore.preferences.core.floatPreferencesKey
+import androidx.datastore.preferences.core.intPreferencesKey
 import androidx.datastore.preferences.core.longPreferencesKey
 import androidx.datastore.preferences.core.stringPreferencesKey
 import androidx.datastore.preferences.preferencesDataStore
@@ -25,21 +26,32 @@ enum class ClockFaceId(val displayName: String, val isAnalog: Boolean) {
     SOLAR_DIGITAL("Solar", false)
 }
 
+enum class BeatMode(val displayName: String) {
+    QUARTZ_1HZ("1Hz"),
+    HIGH_BEAT_8HZ("8Hz"),
+    CONTINUOUS("Sweep")
+}
+
 enum class WidgetType(val displayName: String) {
     CLOCK("Clock"),
     CALENDAR("Calendar & Alarm"),
     WEATHER("Weather"),
     BATTERY("Battery"),
-    STOPWATCH("Stopwatch")
+    STOPWATCH("Stopwatch"),
+    MEDIA("Now Playing")
 }
 
 data class StandBySettings(
     val allowWired: Boolean = true,
     val allowWireless: Boolean = true,
-    val selectedFace: ClockFaceId = ClockFaceId.CLASSIC,
-    val accentColorArgb: Long = 0xFFFF6B35L,
+    val chargingPromptEnabled: Boolean = true,
+    val selectedFace: ClockFaceId = ClockFaceId.CHRONOGRAPH,
+    val beatMode: BeatMode = BeatMode.CONTINUOUS,
+    val accentColorArgb: Long = 0xFFFF5500L,
+    val defaultPage: Int = 0,
+    val burnInProtectionEnabled: Boolean = true,
     val leftWidget: WidgetType = WidgetType.CLOCK,
-    val rightWidget: WidgetType = WidgetType.WEATHER,
+    val rightWidget: WidgetType = WidgetType.MEDIA,
     val photoTreeUri: String = "",
     val nightModeEnabled: Boolean = true,
     val nightModeLuxThreshold: Float = 5f,
@@ -57,8 +69,12 @@ class StandByPreferences(private val context: Context) {
     private object Keys {
         val ALLOW_WIRED = booleanPreferencesKey("allow_wired")
         val ALLOW_WIRELESS = booleanPreferencesKey("allow_wireless")
+        val CHARGING_PROMPT = booleanPreferencesKey("charging_prompt_enabled")
         val SELECTED_FACE = stringPreferencesKey("selected_face")
+        val BEAT_MODE = stringPreferencesKey("beat_mode")
         val ACCENT_COLOR = longPreferencesKey("accent_color_argb")
+        val DEFAULT_PAGE = intPreferencesKey("default_page")
+        val BURN_IN_PROTECTION = booleanPreferencesKey("burn_in_protection")
         val LEFT_WIDGET = stringPreferencesKey("left_widget")
         val RIGHT_WIDGET = stringPreferencesKey("right_widget")
         val PHOTO_TREE_URI = stringPreferencesKey("photo_tree_uri")
@@ -77,16 +93,22 @@ class StandByPreferences(private val context: Context) {
         StandBySettings(
             allowWired = prefs[Keys.ALLOW_WIRED] ?: true,
             allowWireless = prefs[Keys.ALLOW_WIRELESS] ?: true,
+            chargingPromptEnabled = prefs[Keys.CHARGING_PROMPT] ?: true,
             selectedFace = prefs[Keys.SELECTED_FACE]?.let {
                 runCatching { ClockFaceId.valueOf(it) }.getOrNull()
-            } ?: ClockFaceId.CLASSIC,
-            accentColorArgb = prefs[Keys.ACCENT_COLOR] ?: 0xFFFF6B35L,
+            } ?: ClockFaceId.CHRONOGRAPH,
+            beatMode = prefs[Keys.BEAT_MODE]?.let {
+                runCatching { BeatMode.valueOf(it) }.getOrNull()
+            } ?: BeatMode.CONTINUOUS,
+            accentColorArgb = prefs[Keys.ACCENT_COLOR] ?: 0xFFFF5500L,
+            defaultPage = (prefs[Keys.DEFAULT_PAGE] ?: 0).coerceIn(0, 3),
+            burnInProtectionEnabled = prefs[Keys.BURN_IN_PROTECTION] ?: true,
             leftWidget = prefs[Keys.LEFT_WIDGET]?.let {
                 runCatching { WidgetType.valueOf(it) }.getOrNull()
             } ?: WidgetType.CLOCK,
             rightWidget = prefs[Keys.RIGHT_WIDGET]?.let {
                 runCatching { WidgetType.valueOf(it) }.getOrNull()
-            } ?: WidgetType.WEATHER,
+            } ?: WidgetType.MEDIA,
             photoTreeUri = prefs[Keys.PHOTO_TREE_URI] ?: "",
             nightModeEnabled = prefs[Keys.NIGHT_MODE_ENABLED] ?: true,
             nightModeLuxThreshold = prefs[Keys.NIGHT_MODE_LUX] ?: 5f,
@@ -108,12 +130,28 @@ class StandByPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.ALLOW_WIRELESS] = enabled }
     }
 
+    suspend fun setChargingPromptEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.CHARGING_PROMPT] = enabled }
+    }
+
     suspend fun setSelectedFace(face: ClockFaceId) {
         context.dataStore.edit { it[Keys.SELECTED_FACE] = face.name }
     }
 
+    suspend fun setBeatMode(mode: BeatMode) {
+        context.dataStore.edit { it[Keys.BEAT_MODE] = mode.name }
+    }
+
     suspend fun setAccentColor(argb: Long) {
         context.dataStore.edit { it[Keys.ACCENT_COLOR] = argb }
+    }
+
+    suspend fun setDefaultPage(page: Int) {
+        context.dataStore.edit { it[Keys.DEFAULT_PAGE] = page.coerceIn(0, 3) }
+    }
+
+    suspend fun setBurnInProtectionEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.BURN_IN_PROTECTION] = enabled }
     }
 
     suspend fun setLeftWidget(widget: WidgetType) {

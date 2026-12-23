@@ -11,6 +11,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.personal.standby.prefs.BeatMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.unit.dp
 import kotlin.math.PI
@@ -21,6 +22,7 @@ import kotlin.math.sin
 @Composable
 fun MinimalAnalogFace(
     accentColor: Color,
+    beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
     modifier: Modifier = Modifier
 ) {
@@ -33,7 +35,7 @@ fun MinimalAnalogFace(
     ) {
         val dialSize = (min(maxWidth.value, maxHeight.value) * 0.88f).dp
         Canvas(modifier = Modifier.size(dialSize)) {
-            val angles = computeAnalogAngles(timeMillisProvider())
+            val angles = computeAnalogAngles(timeMillisProvider(), beatMode)
             val radius = size.minDimension / 2f
             val center = Offset(size.width / 2f, size.height / 2f)
 

@@ -1,6 +1,9 @@
 package com.personal.standby.ui.pages
 
+import android.os.SystemClock
+import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -13,24 +16,49 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.data.BatteryTelemetry
-import com.personal.standby.data.NextCalendarEvent
+import com.personal.standby.data.CalendarEventItem
 import com.personal.standby.data.WeatherSnapshot
+import com.personal.standby.media.MediaControllerBridge
+import com.personal.standby.media.NowPlayingState
+import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.WidgetType
+import com.personal.standby.ui.components.CycleIcon
+import com.personal.standby.ui.components.MusicPlaceholderIcon
+import com.personal.standby.ui.components.PauseIcon
+import com.personal.standby.ui.components.PlayIcon
+import com.personal.standby.ui.components.SkipNextIcon
+import com.personal.standby.ui.components.SkipPreviousIcon
 import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.faces.ClassicAnalogFace
-import java.text.SimpleDateFormat
-import java.util.Date
+import com.personal.standby.ui.theme.LumeColors
+import kotlinx.coroutines.delay
 import java.util.Locale
 
 @Composable
@@ -38,12 +66,16 @@ fun WidgetsPage(
     leftWidget: WidgetType,
     rightWidget: WidgetType,
     accentColor: Color,
+    beatMode: BeatMode,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     weather: WeatherSnapshot?,
-    nextEvent: NextCalendarEvent?,
+    upcomingEvents: List<CalendarEventItem>,
     nextAlarmLabel: String?,
     telemetry: BatteryTelemetry,
+    nowPlaying: NowPlayingState,
+    mediaBridge: MediaControllerBridge,
+    nightModeActive: Boolean,
     onCycleLeft: () -> Unit,
     onCycleRight: () -> Unit,
     onOpenChargingPanel: () -> Unit,
@@ -53,23 +85,27 @@ fun WidgetsPage(
         modifier = modifier
             .fillMaxSize()
             .background(Color.Black)
-            .padding(horizontal = 24.dp, vertical = 20.dp)
+            .padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 58.dp)
     ) {
         val isLandscape = maxWidth > maxHeight
         if (isLandscape) {
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(20.dp)
+                horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
                 WidgetSlot(
                     type = leftWidget,
                     accentColor = accentColor,
+                    beatMode = beatMode,
                     timeMillisProvider = timeMillisProvider,
                     minuteEpoch = minuteEpoch,
                     weather = weather,
-                    nextEvent = nextEvent,
+                    upcomingEvents = upcomingEvents,
                     nextAlarmLabel = nextAlarmLabel,
                     telemetry = telemetry,
+                    nowPlaying = nowPlaying,
+                    mediaBridge = mediaBridge,
+                    nightModeActive = nightModeActive,
                     onCycle = onCycleLeft,
                     onOpenChargingPanel = onOpenChargingPanel,
                     modifier = Modifier.weight(1f).fillMaxHeight()
@@ -77,12 +113,16 @@ fun WidgetsPage(
                 WidgetSlot(
                     type = rightWidget,
                     accentColor = accentColor,
+                    beatMode = beatMode,
                     timeMillisProvider = timeMillisProvider,
                     minuteEpoch = minuteEpoch,
                     weather = weather,
-                    nextEvent = nextEvent,
+                    upcomingEvents = upcomingEvents,
                     nextAlarmLabel = nextAlarmLabel,
                     telemetry = telemetry,
+                    nowPlaying = nowPlaying,
+                    mediaBridge = mediaBridge,
+                    nightModeActive = nightModeActive,
                     onCycle = onCycleRight,
                     onOpenChargingPanel = onOpenChargingPanel,
                     modifier = Modifier.weight(1f).fillMaxHeight()
@@ -91,17 +131,21 @@ fun WidgetsPage(
         } else {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(16.dp)
+                verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
                 WidgetSlot(
                     type = leftWidget,
                     accentColor = accentColor,
+                    beatMode = beatMode,
                     timeMillisProvider = timeMillisProvider,
                     minuteEpoch = minuteEpoch,
                     weather = weather,
-                    nextEvent = nextEvent,
+                    upcomingEvents = upcomingEvents,
                     nextAlarmLabel = nextAlarmLabel,
                     telemetry = telemetry,
+                    nowPlaying = nowPlaying,
+                    mediaBridge = mediaBridge,
+                    nightModeActive = nightModeActive,
                     onCycle = onCycleLeft,
                     onOpenChargingPanel = onOpenChargingPanel,
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -109,12 +153,16 @@ fun WidgetsPage(
                 WidgetSlot(
                     type = rightWidget,
                     accentColor = accentColor,
+                    beatMode = beatMode,
                     timeMillisProvider = timeMillisProvider,
                     minuteEpoch = minuteEpoch,
                     weather = weather,
-                    nextEvent = nextEvent,
+                    upcomingEvents = upcomingEvents,
                     nextAlarmLabel = nextAlarmLabel,
                     telemetry = telemetry,
+                    nowPlaying = nowPlaying,
+                    mediaBridge = mediaBridge,
+                    nightModeActive = nightModeActive,
                     onCycle = onCycleRight,
                     onOpenChargingPanel = onOpenChargingPanel,
                     modifier = Modifier.weight(1f).fillMaxWidth()
@@ -128,25 +176,32 @@ fun WidgetsPage(
 private fun WidgetSlot(
     type: WidgetType,
     accentColor: Color,
+    beatMode: BeatMode,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     weather: WeatherSnapshot?,
-    nextEvent: NextCalendarEvent?,
+    upcomingEvents: List<CalendarEventItem>,
     nextAlarmLabel: String?,
     telemetry: BatteryTelemetry,
+    nowPlaying: NowPlayingState,
+    mediaBridge: MediaControllerBridge,
+    nightModeActive: Boolean,
     onCycle: () -> Unit,
     onOpenChargingPanel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     Box(
         modifier = modifier
-            .background(Color(0xFF0D0D0D), RoundedCornerShape(24.dp))
-            .padding(18.dp)
+            .clip(RoundedCornerShape(22.dp))
+            .background(LumeColors.CardSurface)
+            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(22.dp))
+            .padding(16.dp)
     ) {
         when (type) {
             WidgetType.CLOCK -> {
                 ClassicAnalogFace(
                     accentColor = accentColor,
+                    beatMode = beatMode,
                     timeMillisProvider = timeMillisProvider,
                     minuteEpoch = minuteEpoch,
                     modifier = Modifier.fillMaxSize()
@@ -154,32 +209,62 @@ private fun WidgetSlot(
             }
 
             WidgetType.CALENDAR -> {
-                val timeFmt = remember { SimpleDateFormat("EEE, HH:mm", Locale.getDefault()) }
                 Column(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("CALENDAR & ALARM", color = accentColor, fontSize = 13.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
-                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Text(
+                        text = "UPCOMING & ALARM",
+                        color = accentColor,
+                        fontSize = 12.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+
+                    if (upcomingEvents.isEmpty()) {
                         Text(
-                            text = nextEvent?.title ?: "No upcoming events",
-                            color = Color.White,
-                            fontSize = 24.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 2
+                            text = "No upcoming events in the next 3 days",
+                            color = LumeColors.TextSecondary,
+                            fontSize = 16.sp
                         )
-                        if (nextEvent != null) {
-                            Text(
-                                text = timeFmt.format(Date(nextEvent.startMillis)),
-                                color = Color(0xFFAAAAAA),
-                                fontSize = 16.sp
-                            )
+                    } else {
+                        Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                            upcomingEvents.take(3).forEachIndexed { idx, ev ->
+                                Row(verticalAlignment = Alignment.CenterVertically) {
+                                    Box(
+                                        modifier = Modifier
+                                            .width(3.dp)
+                                            .height(30.dp)
+                                            .clip(RoundedCornerShape(99.dp))
+                                            .background(if (idx == 0) accentColor else Color(0xFF3E3E4C))
+                                    )
+                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Column {
+                                        Text(
+                                            text = ev.title,
+                                            color = LumeColors.TextPrimary,
+                                            fontSize = 15.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                        Text(
+                                            text = ev.timeLabel,
+                                            color = LumeColors.TextSecondary,
+                                            fontSize = 12.sp,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis
+                                        )
+                                    }
+                                }
+                            }
                         }
                     }
+
                     Text(
-                        text = if (!nextAlarmLabel.isNullOrBlank()) "Next Alarm: $nextAlarmLabel" else "No active alarm",
+                        text = if (!nextAlarmLabel.isNullOrBlank()) "Next Alarm · $nextAlarmLabel" else "No active alarm",
                         color = accentColor,
-                        fontSize = 15.sp,
+                        fontSize = 13.sp,
                         fontWeight = FontWeight.Medium
                     )
                 }
@@ -193,14 +278,14 @@ private fun WidgetSlot(
                     Text(
                         text = (weather?.cityLabel ?: "WEATHER").uppercase(Locale.getDefault()),
                         color = accentColor,
-                        fontSize = 13.sp,
-                        letterSpacing = 1.5.sp,
+                        fontSize = 12.sp,
+                        letterSpacing = 1.4.sp,
                         fontWeight = FontWeight.Bold
                     )
                     if (weather != null) {
                         Column {
-                            Text("${weather.currentTempC}°", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Light)
-                            Text("${weather.conditionText} • Feels ${weather.apparentTempC}°", color = Color(0xFFBBBBBB), fontSize = 15.sp)
+                            Text("${weather.currentTempC}°", color = LumeColors.TextPrimary, fontSize = 52.sp, fontWeight = FontWeight.Light)
+                            Text("${weather.conditionText} · Feels ${weather.apparentTempC}°", color = LumeColors.TextSecondary, fontSize = 14.sp)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -208,13 +293,13 @@ private fun WidgetSlot(
                         ) {
                             weather.hourly.take(4).forEach { h ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(h.hourLabel, color = Color(0xFF888888), fontSize = 12.sp)
-                                    Text("${h.tempC}°", color = Color.White, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text(h.hourLabel, color = LumeColors.TextMuted, fontSize = 12.sp)
+                                    Text("${h.tempC}°", color = LumeColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }
                     } else {
-                        Text("Loading Open-Meteo...", color = Color(0xFF999999), fontSize = 18.sp)
+                        Text("Loading Open-Meteo...", color = LumeColors.TextSecondary, fontSize = 16.sp)
                         Spacer(modifier = Modifier.height(1.dp))
                     }
                 }
@@ -227,33 +312,205 @@ private fun WidgetSlot(
                         .clickable { onOpenChargingPanel() },
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("BATTERY • TAP FOR GRAPH", color = accentColor, fontSize = 13.sp, letterSpacing = 1.5.sp, fontWeight = FontWeight.Bold)
+                    Text("BATTERY · TAP FOR GRAPH", color = accentColor, fontSize = 12.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
                     Column {
-                        Text("${telemetry.percent}%", color = Color.White, fontSize = 56.sp, fontWeight = FontWeight.Bold)
+                        Text("${telemetry.percent}%", color = LumeColors.TextPrimary, fontSize = 52.sp, fontWeight = FontWeight.Bold)
                         Text(
-                            text = String.format(Locale.US, "%.1f W • %.1f °C", telemetry.watts, telemetry.tempC),
-                            color = if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFBBBBBB),
-                            fontSize = 17.sp
+                            text = String.format(Locale.US, "%.1f W · %.1f °C", telemetry.watts, telemetry.tempC),
+                            color = if (telemetry.isOverheating) Color(0xFFFF4D4D) else LumeColors.TextSecondary,
+                            fontSize = 16.sp
                         )
                     }
-                    Text(telemetry.chargingLabel, color = accentColor, fontSize = 15.sp)
+                    Text(telemetry.chargingLabel, color = accentColor, fontSize = 14.sp)
                 }
             }
 
             WidgetType.STOPWATCH -> {
                 StopwatchCard(accentColor = accentColor, compact = true, modifier = Modifier.fillMaxSize())
             }
+
+            WidgetType.MEDIA -> {
+                CompactMediaWidget(
+                    nowPlaying = nowPlaying,
+                    mediaBridge = mediaBridge,
+                    accentColor = accentColor,
+                    nightModeActive = nightModeActive
+                )
+            }
         }
 
-        // Small corner tap badge to cycle this widget slot
-        Text(
-            text = "↻",
-            color = Color(0xFF666666),
-            fontSize = 18.sp,
+        // Crisp 40dp corner cycle button
+        Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .clickable { onCycle() }
-                .padding(4.dp)
+                .size(38.dp)
+                .clip(CircleShape)
+                .clickable { onCycle() },
+            contentAlignment = Alignment.Center
+        ) {
+            CycleIcon(color = LumeColors.TextMuted, modifier = Modifier.size(18.dp))
+        }
+    }
+}
+
+@Composable
+private fun CompactMediaWidget(
+    nowPlaying: NowPlayingState,
+    mediaBridge: MediaControllerBridge,
+    accentColor: Color,
+    nightModeActive: Boolean
+) {
+    val haptic = LocalHapticFeedback.current
+    val onAccent = LumeColors.onAccentColor(accentColor)
+    var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
+
+    LaunchedEffect(nowPlaying) {
+        if (!nowPlaying.isPlaying) {
+            livePosMs = nowPlaying.positionMs
+        } else {
+            while (true) {
+                val delta = (SystemClock.elapsedRealtime() - nowPlaying.lastPositionUpdateElapsedMs)
+                    .coerceAtLeast(0L)
+                livePosMs = (nowPlaying.positionMs + (delta * nowPlaying.playbackSpeed).toLong())
+                    .coerceIn(0L, nowPlaying.durationMs.coerceAtLeast(1L))
+                delay(500L)
+            }
+        }
+    }
+
+    Column(
+        modifier = Modifier.fillMaxSize(),
+        verticalArrangement = Arrangement.SpaceBetween
+    ) {
+        Text(
+            text = "NOW PLAYING",
+            color = accentColor,
+            fontSize = 12.sp,
+            letterSpacing = 1.4.sp,
+            fontWeight = FontWeight.Bold
         )
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(64.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(LumeColors.ElevatedSurface)
+                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(14.dp)),
+                contentAlignment = Alignment.Center
+            ) {
+                if (nowPlaying.albumArt != null) {
+                    Image(
+                        bitmap = nowPlaying.albumArt.asImageBitmap(),
+                        contentDescription = "Album artwork",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (nightModeActive) 0.45f else 1f)
+                    )
+                } else {
+                    MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(30.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.width(12.dp))
+
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = if (!nowPlaying.hasPermission) "Media Access Off" else nowPlaying.title,
+                    color = LumeColors.TextPrimary,
+                    fontSize = 16.sp,
+                    fontWeight = FontWeight.Bold,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Text(
+                    text = when {
+                        !nowPlaying.hasPermission -> "Grant Notification Access in Settings"
+                        nowPlaying.artist.isNotBlank() -> nowPlaying.artist
+                        else -> "Play music in any app"
+                    },
+                    color = LumeColors.TextSecondary,
+                    fontSize = 13.sp,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                val frac = if (nowPlaying.durationMs > 0L) {
+                    (livePosMs.toFloat() / nowPlaying.durationMs.toFloat()).coerceIn(0f, 1f)
+                } else 0f
+                LinearProgressIndicator(
+                    progress = { frac },
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(4.dp)
+                        .clip(RoundedCornerShape(99.dp)),
+                    color = accentColor,
+                    trackColor = Color(0xFF262632),
+                    strokeCap = StrokeCap.Round
+                )
+            }
+        }
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.Center,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(LumeColors.ElevatedSurface)
+                    .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mediaBridge.previous()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                SkipPreviousIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(20.dp))
+            }
+
+            Spacer(modifier = Modifier.width(18.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(50.dp)
+                    .clip(CircleShape)
+                    .background(accentColor)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mediaBridge.playPause()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                if (nowPlaying.isPlaying) {
+                    PauseIcon(color = onAccent, modifier = Modifier.size(20.dp))
+                } else {
+                    PlayIcon(color = onAccent, modifier = Modifier.size(20.dp))
+                }
+            }
+
+            Spacer(modifier = Modifier.width(18.dp))
+
+            Box(
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(CircleShape)
+                    .background(LumeColors.ElevatedSurface)
+                    .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mediaBridge.next()
+                    },
+                contentAlignment = Alignment.Center
+            ) {
+                SkipNextIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(20.dp))
+            }
+        }
     }
 }

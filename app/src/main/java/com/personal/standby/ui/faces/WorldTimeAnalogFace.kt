@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.personal.standby.prefs.BeatMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,7 @@ import kotlin.math.sin
 @Composable
 fun WorldTimeAnalogFace(
     accentColor: Color,
+    beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     modifier: Modifier = Modifier
@@ -75,8 +77,8 @@ fun WorldTimeAnalogFace(
         val dial: @Composable () -> Unit = {
             Canvas(modifier = Modifier.size(dialSize)) {
                 val now = timeMillisProvider()
-                val angles = computeAnalogAngles(now)
-                val utcAngles = computeAnalogAngles(now, TimeZone.getTimeZone("UTC"))
+                val angles = computeAnalogAngles(now, beatMode)
+                val utcAngles = computeAnalogAngles(now, beatMode, TimeZone.getTimeZone("UTC"))
                 val radius = size.minDimension / 2f
                 val center = Offset(size.width / 2f, size.height / 2f)
 

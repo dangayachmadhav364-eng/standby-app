@@ -1,0 +1,8 @@
+# Lume v2.0 Implementation Plan
+
+1. **Gradle & Manifest Foundation:** Bump `app/build.gradle.kts` (`versionCode = 3`, `versionName = "2.0.0-lume"`, add `junit:junit:4.13.2`), update `strings.xml`, `themes.xml`, `AndroidManifest.xml`, launcher icon, and 1x1 live clock widget resources.
+2. **Preferences, Contrast & Movement Core:** Add `BeatMode`, `WidgetType.MEDIA`, `chargingPromptEnabled`, `defaultPage`, and `burnInProtectionEnabled` to `StandByPreferences.kt`; add `LumeColors.kt` (WCAG contrast helper) and `ChronoStateHolder.kt`; update `ClockFaceRegistry.kt` and all 6 analog faces for `BeatMode` + upgraded `ChronographAnalogFace.kt`.
+3. **Calendar & 3-Tier Media Pipeline:** Upgrade `CalendarRepository.kt` (72h window, ongoing/all-day support, deduplication), `MediaControllerBridge.kt` (3-tier album art + single-fallback transport controls), and `StandByNotificationListenerService.kt` (live `LargeIcon` fallback + instant power broadcast hook).
+4. **Instant Charging Prompt & Standalone `LumeActivity`:** Add `ChargingPromptNotifier.kt`, `DismissReceiver.kt`, `ChargingJobService.kt`, `LiveClockWidgetProvider.kt`, and `LumeActivity.kt`.
+5. **Compose UI Upgrades:** Upgrade `MediaPage.kt` (vector icons, WCAG contrast, night art dimming), `WidgetsPage.kt` (multi-event Calendar + `WidgetType.MEDIA` card), `StandByRootScreen.kt` (default page, page dots, tune button, beat switcher, burn-in toggle), and `SettingsActivity.kt` (OLED Horology redesign with insets & live permission badges).
+6. **Tests & Remote Emulator CI:** Add JVM unit tests (`LumeCoreUnitTest.kt`) and upgrade `.github/workflows/build.yml` with `testDebugUnitTest assembleDebug` + `remote-emulator-test`.

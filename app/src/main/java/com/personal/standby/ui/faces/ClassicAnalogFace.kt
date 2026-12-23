@@ -19,6 +19,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
 import androidx.compose.ui.graphics.Color
+import com.personal.standby.prefs.BeatMode
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
@@ -36,6 +37,7 @@ import kotlin.math.sin
 @Composable
 fun ClassicAnalogFace(
     accentColor: Color,
+    beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     modifier: Modifier = Modifier
@@ -65,7 +67,7 @@ fun ClassicAnalogFace(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.Center
             ) {
-                ClassicDialCanvas(accentColor, timeMillisProvider, Modifier.size(dialSize))
+                ClassicDialCanvas(accentColor, beatMode, timeMillisProvider, Modifier.size(dialSize))
                 Spacer(modifier = Modifier.width(44.dp))
                 Column(horizontalAlignment = Alignment.Start) {
                     Text(dayLabel, color = accentColor, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
@@ -78,7 +80,7 @@ fun ClassicAnalogFace(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.Center
             ) {
-                ClassicDialCanvas(accentColor, timeMillisProvider, Modifier.size(dialSize))
+                ClassicDialCanvas(accentColor, beatMode, timeMillisProvider, Modifier.size(dialSize))
                 Spacer(modifier = Modifier.height(28.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(dayLabel, color = accentColor, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
@@ -93,12 +95,13 @@ fun ClassicAnalogFace(
 @Composable
 private fun ClassicDialCanvas(
     accentColor: Color,
+    beatMode: BeatMode,
     timeMillisProvider: () -> Long,
     modifier: Modifier = Modifier
 ) {
     Canvas(modifier = modifier) {
         // Animation time read strictly in draw phase — zero recomposition per frame
-        val angles = computeAnalogAngles(timeMillisProvider())
+        val angles = computeAnalogAngles(timeMillisProvider(), beatMode)
         val radius = size.minDimension / 2f
         val center = Offset(size.width / 2f, size.height / 2f)
 
