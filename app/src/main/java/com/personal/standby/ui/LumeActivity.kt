@@ -23,6 +23,7 @@ import com.personal.standby.data.WeatherRepository
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
+import com.personal.standby.security.KeyguardMonitor
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
@@ -39,6 +40,7 @@ class LumeActivity : ComponentActivity() {
     private lateinit var mediaBridge: MediaControllerBridge
     private lateinit var weatherRepo: WeatherRepository
     private lateinit var calendarRepo: CalendarRepository
+    private lateinit var keyguardMonitor: KeyguardMonitor
     private var receiverRegistered = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
@@ -65,12 +67,14 @@ class LumeActivity : ComponentActivity() {
         mediaBridge = MediaControllerBridge(applicationContext)
         weatherRepo = WeatherRepository(applicationContext, prefs)
         calendarRepo = CalendarRepository(applicationContext)
+        keyguardMonitor = KeyguardMonitor(applicationContext)
 
         setContent {
             val settings by prefs.settingsFlow.collectAsState(initial = initialSettings)
             val telemetry by batteryMonitor.telemetry.collectAsState()
             val isDark by lightMonitor.isDark.collectAsState()
             val nowPlaying by mediaBridge.state.collectAsState()
+            val isDeviceLocked by keyguardMonitor.isLocked.collectAsState()
 
             val nightModeActive = settings.nightModeEnabled && isDark
 
@@ -101,6 +105,7 @@ class LumeActivity : ComponentActivity() {
                 weatherRepo = weatherRepo,
                 calendarRepo = calendarRepo,
                 nightModeActive = nightModeActive,
+                isDeviceLocked = isDeviceLocked,
                 onExit = { finish() }
             )
         }
@@ -124,6 +129,7 @@ class LumeActivity : ComponentActivity() {
             )
             receiverRegistered = true
         }
+        keyguardMonitor.start()
         lightMonitor.start()
         mediaBridge.start()
     }
@@ -134,6 +140,7 @@ class LumeActivity : ComponentActivity() {
             runCatching { unregisterReceiver(batteryReceiver) }
             receiverRegistered = false
         }
+        keyguardMonitor.stop()
         lightMonitor.stop()
         mediaBridge.stop()
     }

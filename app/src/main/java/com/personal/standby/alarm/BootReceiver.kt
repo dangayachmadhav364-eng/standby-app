@@ -10,7 +10,22 @@ import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 
 class BootReceiver : BroadcastReceiver() {
+
+    companion object {
+        internal val ALLOWED_ACTIONS = setOf(
+            Intent.ACTION_BOOT_COMPLETED,
+            Intent.ACTION_LOCKED_BOOT_COMPLETED,
+            Intent.ACTION_TIME_SET,
+            Intent.ACTION_TIMEZONE_CHANGED
+        )
+
+        internal fun isAllowedBootAction(action: String?): Boolean =
+            action != null && action in ALLOWED_ACTIONS
+    }
+
     override fun onReceive(context: Context, intent: Intent) {
+        if (!isAllowedBootAction(intent.action)) return
+
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {

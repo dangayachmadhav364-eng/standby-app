@@ -216,7 +216,7 @@ private fun LumeSettingsScreen(
                 )
             }
             Text(
-                text = "v2.0",
+                text = "v2.1",
                 color = LumeColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -342,6 +342,9 @@ private fun LumeSettingsScreen(
             }
             OledToggleRow("OLED Burn-In Protection (+/-4px drift)", settings.burnInProtectionEnabled, accent) {
                 scope.launch { prefs.setBurnInProtectionEnabled(it) }
+            }
+            OledToggleRow("Lock-Screen Privacy (Hide Calendar & Photos)", settings.lockScreenPrivacyEnabled, accent) {
+                scope.launch { prefs.setLockScreenPrivacyEnabled(it) }
             }
             OledToggleRow("Auto Night Mode (Crimson Tint)", settings.nightModeEnabled, accent) {
                 scope.launch { prefs.setNightModeEnabled(it) }

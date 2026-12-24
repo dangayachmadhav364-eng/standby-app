@@ -6,12 +6,14 @@ import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -22,6 +24,7 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -29,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -43,6 +47,7 @@ fun PhotosPage(
     accentColor: Color,
     minuteEpoch: Long,
     isOverheating: Boolean,
+    privacyRedacted: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (isOverheating) {
@@ -55,8 +60,62 @@ fun PhotosPage(
             Column(horizontalAlignment = Alignment.CenterHorizontally) {
                 Text("OVERHEAT GUARD (>40°C)", color = Color(0xFFFF4D4D), fontSize = 18.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
-                Text("Photo slideshow paused to protect AMOLED & battery", color = Color(0xFF999999), fontSize = 14.sp)
+                Text("Photo slideshow paused to protect AMOLED & battery", color = LumeColors.TextSecondary, fontSize = 14.sp)
             }
+        }
+        return
+    }
+
+    val timeLabel = remember(minuteEpoch) {
+        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(minuteEpoch * 60_000L))
+    }
+
+    if (privacyRedacted) {
+        Box(
+            modifier = modifier
+                .fillMaxSize()
+                .background(Color.Black)
+                .padding(28.dp),
+            contentAlignment = Alignment.Center
+        ) {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                modifier = Modifier
+                    .clip(RoundedCornerShape(22.dp))
+                    .background(LumeColors.CardSurface)
+                    .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(22.dp))
+                    .padding(horizontal = 28.dp, vertical = 22.dp)
+            ) {
+                Text(
+                    text = "LOCK-SCREEN PRIVACY",
+                    color = accentColor,
+                    fontSize = 11.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(8.dp))
+                Text(
+                    text = "Photos Hidden",
+                    color = LumeColors.TextPrimary,
+                    fontSize = 22.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                Spacer(modifier = Modifier.height(4.dp))
+                Text(
+                    text = "Unlock device to view your slideshow",
+                    color = LumeColors.TextSecondary,
+                    fontSize = 14.sp
+                )
+            }
+            Text(
+                text = timeLabel,
+                color = LumeColors.TextSecondary,
+                fontSize = 36.sp,
+                fontWeight = FontWeight.Bold,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(12.dp)
+            )
         }
         return
     }
@@ -97,10 +156,6 @@ fun PhotosPage(
         }
     }
 
-    val timeLabel = remember(minuteEpoch) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(minuteEpoch * 60_000L))
-    }
-
     Box(
         modifier = modifier
             .fillMaxSize()
@@ -128,8 +183,8 @@ fun PhotosPage(
                 Text("Photos Slideshow", color = accentColor, fontSize = 22.sp, fontWeight = FontWeight.Bold)
                 Spacer(modifier = Modifier.height(6.dp))
                 Text(
-                    text = if (folderTreeUri.isBlank()) "Choose a photo folder in StandBy Settings" else "No images found in selected folder",
-                    color = Color(0xFF999999),
+                    text = if (folderTreeUri.isBlank()) "Choose a photo folder in Lume Settings" else "No images found in selected folder",
+                    color = LumeColors.TextSecondary,
                     fontSize = 15.sp
                 )
             }
@@ -141,6 +196,9 @@ private fun decodeSampledBitmap(context: Context, uri: Uri, reqW: Int, reqH: Int
     runCatching {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 16384 || bounds.outHeight > 16384) {
+            return null
+        }
         var inSample = 1
         while (bounds.outWidth / inSample > reqW * 2 || bounds.outHeight / inSample > reqH * 2) {
             inSample *= 2

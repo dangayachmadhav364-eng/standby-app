@@ -22,6 +22,7 @@ import com.personal.standby.data.WeatherRepository
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
+import com.personal.standby.security.KeyguardMonitor
 import com.personal.standby.ui.StandByRootScreen
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
@@ -34,6 +35,7 @@ class StandByDreamService : DreamService() {
     private lateinit var mediaBridge: MediaControllerBridge
     private lateinit var weatherRepo: WeatherRepository
     private lateinit var calendarRepo: CalendarRepository
+    private lateinit var keyguardMonitor: KeyguardMonitor
 
     private var lifecycleOwner: DreamComposeLifecycleOwner? = null
     private var receiverRegistered = false
@@ -72,6 +74,7 @@ class StandByDreamService : DreamService() {
         mediaBridge = MediaControllerBridge(applicationContext)
         weatherRepo = WeatherRepository(applicationContext, prefs)
         calendarRepo = CalendarRepository(applicationContext)
+        keyguardMonitor = KeyguardMonitor(applicationContext)
 
         // Stage 1 fix: keep screen dim/dream-managed rather than forced bright
         isInteractive = true
@@ -107,6 +110,7 @@ class StandByDreamService : DreamService() {
                 val telemetry by batteryMonitor.telemetry.collectAsState()
                 val isDark by lightMonitor.isDark.collectAsState()
                 val nowPlaying by mediaBridge.state.collectAsState()
+                val isDeviceLocked by keyguardMonitor.isLocked.collectAsState()
 
                 val nightModeActive = settings.nightModeEnabled && isDark
 
@@ -135,6 +139,7 @@ class StandByDreamService : DreamService() {
                     weatherRepo = weatherRepo,
                     calendarRepo = calendarRepo,
                     nightModeActive = nightModeActive,
+                    isDeviceLocked = isDeviceLocked,
                     onExit = { finish() }
                 )
             }
@@ -146,11 +151,13 @@ class StandByDreamService : DreamService() {
     override fun onDreamingStarted() {
         super.onDreamingStarted()
         lifecycleOwner?.onStart()
+        if (::keyguardMonitor.isInitialized) keyguardMonitor.start()
         if (::lightMonitor.isInitialized) lightMonitor.start()
         if (::mediaBridge.isInitialized) mediaBridge.start()
     }
 
     override fun onDreamingStopped() {
+        if (::keyguardMonitor.isInitialized) keyguardMonitor.stop()
         if (::lightMonitor.isInitialized) lightMonitor.stop()
         if (::mediaBridge.isInitialized) mediaBridge.stop()
         lifecycleOwner?.onStop()
@@ -162,6 +169,7 @@ class StandByDreamService : DreamService() {
             unregisterReceiver(powerReceiver)
             receiverRegistered = false
         }
+        if (::keyguardMonitor.isInitialized) keyguardMonitor.stop()
         if (::lightMonitor.isInitialized) lightMonitor.stop()
         if (::mediaBridge.isInitialized) mediaBridge.stop()
         lifecycleOwner?.onDestroy()

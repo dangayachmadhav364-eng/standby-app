@@ -50,6 +50,7 @@ data class StandBySettings(
     val accentColorArgb: Long = 0xFFFF5500L,
     val defaultPage: Int = 0,
     val burnInProtectionEnabled: Boolean = true,
+    val lockScreenPrivacyEnabled: Boolean = true,
     val leftWidget: WidgetType = WidgetType.CLOCK,
     val rightWidget: WidgetType = WidgetType.MEDIA,
     val photoTreeUri: String = "",
@@ -75,6 +76,7 @@ class StandByPreferences(private val context: Context) {
         val ACCENT_COLOR = longPreferencesKey("accent_color_argb")
         val DEFAULT_PAGE = intPreferencesKey("default_page")
         val BURN_IN_PROTECTION = booleanPreferencesKey("burn_in_protection")
+        val LOCK_SCREEN_PRIVACY = booleanPreferencesKey("lock_screen_privacy")
         val LEFT_WIDGET = stringPreferencesKey("left_widget")
         val RIGHT_WIDGET = stringPreferencesKey("right_widget")
         val PHOTO_TREE_URI = stringPreferencesKey("photo_tree_uri")
@@ -103,6 +105,7 @@ class StandByPreferences(private val context: Context) {
             accentColorArgb = prefs[Keys.ACCENT_COLOR] ?: 0xFFFF5500L,
             defaultPage = (prefs[Keys.DEFAULT_PAGE] ?: 0).coerceIn(0, 3),
             burnInProtectionEnabled = prefs[Keys.BURN_IN_PROTECTION] ?: true,
+            lockScreenPrivacyEnabled = prefs[Keys.LOCK_SCREEN_PRIVACY] ?: true,
             leftWidget = prefs[Keys.LEFT_WIDGET]?.let {
                 runCatching { WidgetType.valueOf(it) }.getOrNull()
             } ?: WidgetType.CLOCK,
@@ -152,6 +155,10 @@ class StandByPreferences(private val context: Context) {
 
     suspend fun setBurnInProtectionEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.BURN_IN_PROTECTION] = enabled }
+    }
+
+    suspend fun setLockScreenPrivacyEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.LOCK_SCREEN_PRIVACY] = enabled }
     }
 
     suspend fun setLeftWidget(widget: WidgetType) {

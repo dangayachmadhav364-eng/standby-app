@@ -3,7 +3,6 @@ package com.personal.standby.media
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
-import android.graphics.BitmapFactory
 import android.graphics.ImageDecoder
 import android.media.AudioManager
 import android.media.MediaMetadata
@@ -20,8 +19,8 @@ import android.view.KeyEvent
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import java.net.HttpURLConnection
-import java.net.URL
+import com.personal.standby.security.MediaUriKind
+import com.personal.standby.security.SafeNetworkGuard
 import java.util.concurrent.Executors
 
 data class NowPlayingState(
@@ -306,21 +305,19 @@ class MediaControllerBridge(private val context: Context) {
 
     private fun loadBitmapFromUri(uriString: String): Bitmap? {
         return try {
-            val uri = Uri.parse(uriString)
-            when (uri.scheme?.lowercase()) {
-                "http", "https" -> {
-                    val conn = (URL(uriString).openConnection() as HttpURLConnection).apply {
-                        connectTimeout = 5000
-                        readTimeout = 5000
-                        instanceFollowRedirects = true
-                    }
-                    try {
-                        conn.inputStream.use { BitmapFactory.decodeStream(it) }
-                    } finally {
-                        conn.disconnect()
-                    }
+            when (SafeNetworkGuard.classifyMediaUri(uriString)) {
+                MediaUriKind.REMOTE_HTTPS -> {
+                    val bytes = SafeNetworkGuard.fetchSafeHttpsBytes(
+                        urlString = uriString,
+                        maxBytes = SafeNetworkGuard.MAX_ALBUM_ART_BYTES,
+                        connectTimeoutMs = 5000,
+                        readTimeoutMs = 5000,
+                        maxRedirects = 2
+                    ) ?: return null
+                    SafeNetworkGuard.decodeBoundedBitmap(bytes, maxDim = 320)
                 }
-                else -> {
+                MediaUriKind.LOCAL_CONTENT -> {
+                    val uri = Uri.parse(uriString)
                     val src = ImageDecoder.createSource(appContext.contentResolver, uri)
                     ImageDecoder.decodeBitmap(src) { decoder, info, _ ->
                         val maxDim = 320
@@ -336,6 +333,7 @@ class MediaControllerBridge(private val context: Context) {
                         decoder.allocator = ImageDecoder.ALLOCATOR_SOFTWARE
                     }
                 }
+                MediaUriKind.UNSAFE -> null
             }
         } catch (_: Exception) {
             null

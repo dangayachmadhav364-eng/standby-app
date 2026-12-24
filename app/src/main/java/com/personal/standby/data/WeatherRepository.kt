@@ -10,8 +10,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
 import org.json.JSONObject
-import java.net.HttpURLConnection
-import java.net.URL
+import com.personal.standby.security.SafeNetworkGuard
 import java.util.Locale
 
 data class HourlyWeatherPoint(
@@ -72,20 +71,15 @@ class WeatherRepository(
                 lon
             )
 
-            val freshJson = runCatching {
-                val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                    connectTimeout = 8000
-                    readTimeout = 8000
-                    setRequestProperty("User-Agent", "StandByAndroidApp/1.0")
-                }
-                try {
-                    if (conn.responseCode in 200..299) {
-                        conn.inputStream.bufferedReader().use { it.readText() }
-                    } else null
-                } finally {
-                    conn.disconnect()
-                }
-            }.getOrNull()
+            val freshJson = SafeNetworkGuard.fetchSafeHttpsBytes(
+                urlString = urlStr,
+                maxBytes = SafeNetworkGuard.MAX_WEATHER_JSON_BYTES,
+                connectTimeoutMs = 8000,
+                readTimeoutMs = 8000,
+                userAgent = "LumeAndroid/2.1",
+                maxRedirects = 0,
+                allowedHosts = setOf("api.open-meteo.com")
+            )?.toString(Charsets.UTF_8)
 
             if (!freshJson.isNullOrBlank()) {
                 prefs.setCachedWeather(freshJson, now)

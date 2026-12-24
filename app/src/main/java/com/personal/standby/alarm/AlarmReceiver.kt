@@ -24,7 +24,7 @@ class AlarmReceiver : BroadcastReceiver() {
 
     override fun onReceive(context: Context, intent: Intent) {
         val id = intent.getIntExtra(EXTRA_ID, 0)
-        val label = intent.getStringExtra(EXTRA_LABEL) ?: "StandBy Alarm"
+        val label = intent.getStringExtra(EXTRA_LABEL) ?: "Lume Alarm"
         val isTimer = intent.getBooleanExtra(EXTRA_IS_TIMER, false)
         val snoozeMin = intent.getIntExtra(EXTRA_SNOOZE_MIN, 9)
 

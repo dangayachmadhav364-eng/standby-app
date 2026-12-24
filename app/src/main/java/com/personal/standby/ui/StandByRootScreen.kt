@@ -74,6 +74,7 @@ import com.personal.standby.ui.faces.rememberFrameTimeState
 import com.personal.standby.ui.pages.MediaPage
 import com.personal.standby.ui.pages.PhotosPage
 import com.personal.standby.ui.pages.WidgetsPage
+import com.personal.standby.security.PrivacyRedactor
 import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -94,10 +95,12 @@ fun StandByRootScreen(
     weatherRepo: WeatherRepository,
     calendarRepo: CalendarRepository,
     nightModeActive: Boolean,
+    isDeviceLocked: Boolean = false,
     onExit: () -> Unit
 ) {
     val scope = rememberCoroutineScope()
     val accentColor = if (nightModeActive) LumeColors.NightCrimson else Color(settings.accentColorArgb)
+    val privacyRedacted = PrivacyRedactor.shouldRedact(settings.lockScreenPrivacyEnabled, isDeviceLocked)
 
     // Single VSync frame ticker — analog faces read it ONLY in Canvas draw phase
     val frameTimeState = rememberFrameTimeState()
@@ -224,7 +227,8 @@ fun StandByRootScreen(
                             timeMillisProvider = { frameTimeState.value },
                             minuteEpoch = minuteEpoch,
                             weather = weather,
-                            upcomingEvents = upcomingEvents,
+                            upcomingEvents = PrivacyRedactor.redactCalendarEvents(upcomingEvents, privacyRedacted),
+                            privacyRedacted = privacyRedacted,
                             nextAlarmLabel = nextAlarmLabel,
                             telemetry = telemetry,
                             nowPlaying = nowPlaying,
@@ -257,7 +261,8 @@ fun StandByRootScreen(
                             folderTreeUri = settings.photoTreeUri,
                             accentColor = accentColor,
                             minuteEpoch = minuteEpoch,
-                            isOverheating = telemetry.isOverheating
+                            isOverheating = telemetry.isOverheating,
+                            privacyRedacted = privacyRedacted
                         )
                     }
                 }
@@ -324,7 +329,11 @@ fun StandByRootScreen(
                     if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFCCCCCC)
                 ) { activeOverlay = ActiveOverlay.CHARGING }
                 PillAction("Bixby", Color(0xFF64B5F6)) {
-                    bixbyStatus = BixbyLauncher.launch(context)
+                    bixbyStatus = if (privacyRedacted) {
+                        "Unlock device to use Bixby"
+                    } else {
+                        BixbyLauncher.launch(context)
+                    }
                 }
             }
         }
