@@ -94,7 +94,7 @@ class LumePhase3BUnitTest {
             TickRateMode.INTERVAL_125MS,
             ClockTickPolicy.resolveTickMode(
                 currentPage = 1,
-                selectedFace = ClockFaceId.FLIP_CLOCK,
+                selectedFace = ClockFaceId.CLASSIC,
                 beatMode = BeatMode.HIGH_BEAT_8HZ,
                 leftWidget = WidgetType.CLOCK,
                 rightWidget = WidgetType.MEDIA,
