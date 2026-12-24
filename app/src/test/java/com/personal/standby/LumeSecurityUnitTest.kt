@@ -118,7 +118,7 @@ class LumeSecurityUnitTest {
     fun bootReceiverAllowlistRejectsArbitraryActions() {
         assertTrue(BootReceiver.isAllowedBootAction(Intent.ACTION_BOOT_COMPLETED))
         assertTrue(BootReceiver.isAllowedBootAction(Intent.ACTION_LOCKED_BOOT_COMPLETED))
-        assertTrue(BootReceiver.isAllowedBootAction(Intent.ACTION_TIME_SET))
+        assertTrue(BootReceiver.isAllowedBootAction(Intent.ACTION_TIME_CHANGED))
         assertTrue(BootReceiver.isAllowedBootAction(Intent.ACTION_TIMEZONE_CHANGED))
 
         assertFalse(BootReceiver.isAllowedBootAction("com.evil.SPOOFED_ACTION"))
