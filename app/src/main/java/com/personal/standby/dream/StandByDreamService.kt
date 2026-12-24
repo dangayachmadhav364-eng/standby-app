@@ -129,19 +129,21 @@ class StandByDreamService : DreamService() {
                     )
                 }
 
-                StandByRootScreen(
-                    context = applicationContext,
-                    prefs = prefs,
-                    settings = settings,
-                    telemetry = telemetry,
-                    nowPlaying = nowPlaying,
-                    mediaBridge = mediaBridge,
-                    weatherRepo = weatherRepo,
-                    calendarRepo = calendarRepo,
-                    nightModeActive = nightModeActive,
-                    isDeviceLocked = isDeviceLocked,
-                    onExit = { finish() }
-                )
+                LandscapeDreamWrapper(forceLandscape = settings.forceLandscapeDreamEnabled) {
+                    StandByRootScreen(
+                        context = applicationContext,
+                        prefs = prefs,
+                        settings = settings,
+                        telemetry = telemetry,
+                        nowPlaying = nowPlaying,
+                        mediaBridge = mediaBridge,
+                        weatherRepo = weatherRepo,
+                        calendarRepo = calendarRepo,
+                        nightModeActive = nightModeActive,
+                        isDeviceLocked = isDeviceLocked,
+                        onExit = { finish() }
+                    )
+                }
             }
         }
 

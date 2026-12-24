@@ -25,9 +25,6 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
@@ -38,6 +35,7 @@ import kotlin.math.sin
 fun WorldTimeAnalogFace(
     accentColor: Color,
     beatMode: BeatMode = BeatMode.CONTINUOUS,
+    use24Hour: Boolean = true,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     modifier: Modifier = Modifier
@@ -50,13 +48,10 @@ fun WorldTimeAnalogFace(
             "TYO" to "Asia/Tokyo"
         )
     }
-    val zoneTimes = remember(minuteEpoch) {
-        val d = Date(minuteEpoch * 60_000L)
+    val zoneTimes = remember(minuteEpoch, use24Hour) {
+        val epochMs = minuteEpoch * 60_000L
         zones.map { (code, tzId) ->
-            val fmt = SimpleDateFormat("HH:mm", Locale.getDefault()).apply {
-                timeZone = TimeZone.getTimeZone(tzId)
-            }
-            code to fmt.format(d)
+            code to TimeFormatHelper.formatShortTime(epochMs, use24Hour, TimeZone.getTimeZone(tzId))
         }
     }
 

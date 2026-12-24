@@ -29,7 +29,7 @@ class ChargingJobService : JobService() {
                 StandByPreferences(applicationContext).settingsFlow.first()
             }.getOrNull()
             if (!bridge.isNotificationAccessGranted() && settings?.chargingPromptEnabled == true) {
-                ChargingPromptNotifier.show(applicationContext)
+                ChargingPromptNotifier.show(applicationContext, preferOverlay = settings.overlayLaunchEnabled)
             }
         }
         return true

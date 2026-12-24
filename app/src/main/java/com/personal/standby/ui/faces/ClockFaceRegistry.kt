@@ -10,26 +10,49 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.graphics.Color
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
+import kotlinx.coroutines.delay
 import java.util.TimeZone
 import kotlin.math.floor
 
 /**
- * Updates a LongState on every display VSync frame.
+ * Adaptive frame-time ticker: runs VSync only when smooth analog sweep or active chronograph
+ * requires it, dropping to 125ms (8Hz) or boundary-aligned 1000ms ticks otherwise.
  * Callers MUST read `state.value` ONLY inside Canvas draw scopes (via lambda)
  * so Compose skips recomposition and only invalidates the draw phase.
  */
 @Composable
-fun rememberFrameTimeState(): State<Long> {
+fun rememberAdaptiveFrameTimeState(tickMode: TickRateMode): State<Long> {
     val state = remember { mutableLongStateOf(System.currentTimeMillis()) }
-    LaunchedEffect(Unit) {
-        while (true) {
-            withFrameNanos {
-                state.longValue = System.currentTimeMillis()
+    LaunchedEffect(tickMode) {
+        when (tickMode) {
+            TickRateMode.VSYNC -> {
+                while (true) {
+                    withFrameNanos {
+                        state.longValue = System.currentTimeMillis()
+                    }
+                }
+            }
+            TickRateMode.INTERVAL_125MS -> {
+                while (true) {
+                    state.longValue = System.currentTimeMillis()
+                    delay(125L)
+                }
+            }
+            TickRateMode.SECOND_ALIGNED -> {
+                while (true) {
+                    val now = System.currentTimeMillis()
+                    state.longValue = now
+                    delay(ClockTickPolicy.millisUntilNextSecond(now))
+                }
             }
         }
     }
     return state
 }
+
+@Composable
+fun rememberFrameTimeState(): State<Long> =
+    rememberAdaptiveFrameTimeState(TickRateMode.VSYNC)
 
 internal data class AnalogAngles(
     val hours: Float,
@@ -70,6 +93,7 @@ fun StandByClockFaceHost(
     faceId: ClockFaceId,
     accentColor: Color,
     beatMode: BeatMode,
+    use24Hour: Boolean,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     secondEpoch: Long,
@@ -113,6 +137,7 @@ fun StandByClockFaceHost(
         ClockFaceId.WORLD_TIME -> WorldTimeAnalogFace(
             accentColor = accentColor,
             beatMode = beatMode,
+            use24Hour = use24Hour,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
             modifier = modifier
@@ -120,17 +145,20 @@ fun StandByClockFaceHost(
         ClockFaceId.LARGE_DIGITAL -> LargeDigitalFace(
             accentColor = accentColor,
             secondEpoch = secondEpoch,
+            use24Hour = use24Hour,
             nextAlarmLabel = nextAlarmLabel,
             modifier = modifier
         )
         ClockFaceId.FLIP_CLOCK -> FlipClockFace(
             accentColor = accentColor,
             secondEpoch = secondEpoch,
+            use24Hour = use24Hour,
             modifier = modifier
         )
         ClockFaceId.SOLAR_DIGITAL -> SolarDigitalFace(
             accentColor = accentColor,
             secondEpoch = secondEpoch,
+            use24Hour = use24Hour,
             isOverheating = isOverheating,
             modifier = modifier
         )

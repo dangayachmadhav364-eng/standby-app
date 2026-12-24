@@ -55,7 +55,6 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalContext
-import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -63,14 +62,18 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.standby.charging.ChargingJobService
 import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.media.MediaControllerBridge
+import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
+import com.personal.standby.prefs.TimeFormatMode
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.widget.LiveClockWidgetProvider
 import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
@@ -92,7 +95,13 @@ class SettingsActivity : ComponentActivity() {
             ) {
                 LumeSettingsScreen(
                     prefs = prefs,
-                    onLaunchLume = { startActivity(Intent(this, LumeActivity::class.java)) },
+                    onLaunchLume = { overlayEnabled ->
+                        LumeLaunchRouter.launch(
+                            context = this,
+                            overlayEnabled = overlayEnabled,
+                            fromChargingPrompt = false
+                        )
+                    },
                     onOpenDreamSettings = {
                         runCatching { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS)) }
                     },
@@ -101,6 +110,13 @@ class SettingsActivity : ComponentActivity() {
                     },
                     onOpenExactAlarmSettings = {
                         runCatching { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) }
+                    },
+                    onOpenOverlayPermission = {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
+                            Uri.parse("package:$packageName")
+                        )
+                        runCatching { startActivity(intent) }
                     },
                     onOpenBatterySettings = {
                         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
@@ -117,6 +133,7 @@ class SettingsActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         MediaControllerBridge(applicationContext).requestListenerRebindIfPermitted()
+        LiveClockWidgetProvider.refreshAll(applicationContext)
     }
 }
 
@@ -126,6 +143,7 @@ private data class PermissionStatus(
     val calendar: Boolean,
     val location: Boolean,
     val exactAlarms: Boolean,
+    val overlay: Boolean,
     val batteryUnrestricted: Boolean
 )
 
@@ -138,18 +156,20 @@ private fun readPermissionStatus(context: Context): PermissionStatus {
         PackageManager.PERMISSION_GRANTED
     val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     val exact = am.canScheduleExactAlarms()
+    val overlay = LumeLaunchRouter.canDrawOverlays(context)
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val battery = pm.isIgnoringBatteryOptimizations(context.packageName)
-    return PermissionStatus(notif, listener, cal, loc, exact, battery)
+    return PermissionStatus(notif, listener, cal, loc, exact, overlay, battery)
 }
 
 @Composable
 private fun LumeSettingsScreen(
     prefs: StandByPreferences,
-    onLaunchLume: () -> Unit,
+    onLaunchLume: (overlayEnabled: Boolean) -> Unit,
     onOpenDreamSettings: () -> Unit,
     onOpenNotificationAccess: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
+    onOpenOverlayPermission: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
     val context = LocalContext.current
@@ -216,7 +236,7 @@ private fun LumeSettingsScreen(
                 )
             }
             Text(
-                text = "v2.1",
+                text = "v2.2",
                 color = LumeColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -235,10 +255,15 @@ private fun LumeSettingsScreen(
                 .height(52.dp)
                 .clip(RoundedCornerShape(999.dp))
                 .background(accent)
-                .clickable { onLaunchLume() },
+                .clickable { onLaunchLume(settings.overlayLaunchEnabled) },
             contentAlignment = Alignment.Center
         ) {
-            Text("Launch Lume", color = onAccent, fontSize = 15.sp, fontWeight = FontWeight.Bold)
+            Text(
+                text = if (settings.overlayLaunchEnabled && perms.overlay) "Launch Lume (Overlay)" else "Launch Lume",
+                color = onAccent,
+                fontSize = 15.sp,
+                fontWeight = FontWeight.Bold
+            )
         }
 
         // CARD 1: DIAL, MOVEMENT & DISPLAY
@@ -318,6 +343,17 @@ private fun LumeSettingsScreen(
             )
 
             Spacer(modifier = Modifier.height(14.dp))
+            Text("Time Format (Digital & World Time)", color = Color(0xFFB8B8C4), fontSize = 13.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            SegmentedBar(
+                labels = TimeFormatMode.entries.map { it.displayName },
+                selectedIndex = settings.timeFormatMode.ordinal,
+                accent = accent,
+                onAccent = onAccent,
+                onSelect = { idx -> scope.launch { prefs.setTimeFormatMode(TimeFormatMode.entries[idx]) } }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
             Text("Default Start Page", color = Color(0xFFB8B8C4), fontSize = 13.sp)
             Spacer(modifier = Modifier.height(8.dp))
             SegmentedBar(
@@ -331,6 +367,22 @@ private fun LumeSettingsScreen(
             Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = LumeColors.Divider)
 
+            OledToggleRow("Auto-Fade Bedside HUD (4s)", settings.autoFadeHudEnabled, accent) {
+                scope.launch { prefs.setAutoFadeHudEnabled(it) }
+            }
+            OledToggleRow("Force Landscape in Screen Saver", settings.forceLandscapeDreamEnabled, accent) {
+                scope.launch { prefs.setForceLandscapeDreamEnabled(it) }
+            }
+            OledToggleRow("Overlay Mode (Skip Screen Time)", settings.overlayLaunchEnabled, accent) { enabled ->
+                scope.launch {
+                    prefs.setOverlayLaunchEnabled(enabled)
+                    LiveClockWidgetProvider.refreshAll(context)
+                }
+                if (enabled && !perms.overlay) {
+                    Toast.makeText(context, "Grant 'Appear on top' to enable Overlay Mode", Toast.LENGTH_LONG).show()
+                    onOpenOverlayPermission()
+                }
+            }
             OledToggleRow("Prompt on Charger Plug-In", settings.chargingPromptEnabled, accent) {
                 scope.launch { prefs.setChargingPromptEnabled(it) }
             }
@@ -410,6 +462,14 @@ private fun LumeSettingsScreen(
             HorizontalDivider(color = LumeColors.Divider)
 
             PermissionRow(
+                title = "Appear on Top (Overlay Mode)",
+                subtitle = "Launches bedside overlay without Screen Time",
+                ready = perms.overlay,
+                onClick = onOpenOverlayPermission
+            )
+            HorizontalDivider(color = LumeColors.Divider)
+
+            PermissionRow(
                 title = "Calendar Events",
                 subtitle = "Deduplicated multi-event upcoming agenda",
                 ready = perms.calendar,
@@ -468,7 +528,10 @@ private fun LumeSettingsScreen(
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
                     .clickable {
-                        val sent = ChargingPromptNotifier.show(context)
+                        val sent = ChargingPromptNotifier.show(
+                            context = context,
+                            preferOverlay = settings.overlayLaunchEnabled
+                        )
                         Toast.makeText(
                             context,
                             if (sent) "Charging prompt sent — tap Activate to test"

@@ -12,8 +12,8 @@ android {
         applicationId = "com.personal.standby"
         minSdk = 34
         targetSdk = 35
-        versionCode = 4
-        versionName = "2.1.0-lume"
+        versionCode = 5
+        versionName = "2.2.0-lume"
     }
 
     buildTypes {

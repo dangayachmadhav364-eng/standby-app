@@ -2,6 +2,9 @@ package com.personal.standby.ui
 
 import android.content.Context
 import android.content.Intent
+import android.text.format.DateFormat
+import androidx.compose.animation.core.animateFloatAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
@@ -45,6 +48,7 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -65,16 +69,19 @@ import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.WidgetType
+import com.personal.standby.security.PrivacyRedactor
 import com.personal.standby.ui.components.AlarmsTimersOverlay
 import com.personal.standby.ui.components.ChargingPanelOverlay
 import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.components.TuneIcon
+import com.personal.standby.ui.faces.ChronoStateHolder
+import com.personal.standby.ui.faces.ClockTickPolicy
 import com.personal.standby.ui.faces.StandByClockFaceHost
-import com.personal.standby.ui.faces.rememberFrameTimeState
+import com.personal.standby.ui.faces.TimeFormatHelper
+import com.personal.standby.ui.faces.rememberAdaptiveFrameTimeState
 import com.personal.standby.ui.pages.MediaPage
 import com.personal.standby.ui.pages.PhotosPage
 import com.personal.standby.ui.pages.WidgetsPage
-import com.personal.standby.security.PrivacyRedactor
 import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
@@ -102,8 +109,32 @@ fun StandByRootScreen(
     val accentColor = if (nightModeActive) LumeColors.NightCrimson else Color(settings.accentColorArgb)
     val privacyRedacted = PrivacyRedactor.shouldRedact(settings.lockScreenPrivacyEnabled, isDeviceLocked)
 
-    // Single VSync frame ticker — analog faces read it ONLY in Canvas draw phase
-    val frameTimeState = rememberFrameTimeState()
+    val configuration = LocalConfiguration.current
+    val systemIs24Hour = remember(context, configuration) { DateFormat.is24HourFormat(context) }
+    val use24Hour = TimeFormatHelper.resolveUse24Hour(settings.timeFormatMode, systemIs24Hour)
+
+    val horizontalPagerState = rememberPagerState(
+        initialPage = settings.defaultPage.coerceIn(0, 3),
+        pageCount = { 4 }
+    )
+    val allFaces = remember { ClockFaceId.entries }
+    val verticalFacePagerState = rememberPagerState(
+        initialPage = allFaces.indexOf(settings.selectedFace).coerceAtLeast(0),
+        pageCount = { allFaces.size }
+    )
+
+    // Adaptive frame pacing: VSync only when analog sweep or running chrono is actually visible
+    val activeFace = allFaces[verticalFacePagerState.currentPage]
+    val tickMode = ClockTickPolicy.resolveTickMode(
+        currentPage = horizontalPagerState.currentPage,
+        selectedFace = activeFace,
+        beatMode = settings.beatMode,
+        leftWidget = settings.leftWidget,
+        rightWidget = settings.rightWidget,
+        chronoRunning = ChronoStateHolder.running,
+        isOverheating = telemetry.isOverheating
+    )
+    val frameTimeState = rememberAdaptiveFrameTimeState(tickMode)
     val minuteEpoch by remember { derivedStateOf { frameTimeState.value / 60_000L } }
     val secondEpoch by remember { derivedStateOf { frameTimeState.value / 1000L } }
 
@@ -114,9 +145,37 @@ fun StandByRootScreen(
 
     val ringingAlert by AlarmStateBus.ringing.collectAsState()
 
-    val nextAlarmLabel = remember(minuteEpoch, settings.alarmsJson) {
+    // Auto-fading bedside HUD state (fades out after 4s of inactivity, wakes on tap or swipe)
+    var hudInteractionSeq by remember { mutableIntStateOf(0) }
+    var hudVisible by remember { mutableStateOf(true) }
+    LaunchedEffect(
+        settings.autoFadeHudEnabled,
+        hudInteractionSeq,
+        activeOverlay,
+        ringingAlert,
+        horizontalPagerState.currentPage,
+        verticalFacePagerState.currentPage
+    ) {
+        if (!settings.autoFadeHudEnabled || activeOverlay != ActiveOverlay.NONE || ringingAlert != null) {
+            hudVisible = true
+        } else {
+            hudVisible = true
+            delay(4_000L)
+            hudVisible = false
+        }
+    }
+    val hudAlpha by animateFloatAsState(
+        targetValue = if (hudVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = 320),
+        label = "hudAlpha"
+    )
+
+    val nextAlarmLabel = remember(minuteEpoch, settings.alarmsJson, use24Hour) {
         val ms = AlarmScheduler(context).getNextSystemAlarmMillis()
-        ms?.let { SimpleDateFormat("EEE HH:mm", Locale.getDefault()).format(Date(it)) }
+        ms?.let {
+            val day = SimpleDateFormat("EEE", Locale.getDefault()).format(Date(it))
+            "$day ${TimeFormatHelper.formatShortTime(it, use24Hour)}"
+        }
     }
 
     // Periodic Weather (30 min) & deduplicated Calendar (3 min) refresh
@@ -152,16 +211,6 @@ fun StandByRootScreen(
         )
     }
 
-    val horizontalPagerState = rememberPagerState(
-        initialPage = settings.defaultPage.coerceIn(0, 3),
-        pageCount = { 4 }
-    )
-    val allFaces = remember { ClockFaceId.entries }
-    val verticalFacePagerState = rememberPagerState(
-        initialPage = allFaces.indexOf(settings.selectedFace).coerceAtLeast(0),
-        pageCount = { allFaces.size }
-    )
-
     // Sync vertical face pager when preference updates externally (e.g. from Settings)
     LaunchedEffect(settings.selectedFace) {
         val target = allFaces.indexOf(settings.selectedFace).coerceAtLeast(0)
@@ -182,10 +231,20 @@ fun StandByRootScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
-            .pointerInput(Unit) {
+            .pointerInput(settings.autoFadeHudEnabled) {
                 detectTapGestures(
+                    onTap = {
+                        if (settings.autoFadeHudEnabled) {
+                            hudVisible = true
+                            hudInteractionSeq++
+                        }
+                    },
                     onDoubleTap = { onExit() },
-                    onLongPress = { activeOverlay = ActiveOverlay.FACE_PICKER }
+                    onLongPress = {
+                        hudVisible = true
+                        hudInteractionSeq++
+                        activeOverlay = ActiveOverlay.FACE_PICKER
+                    }
                 )
             }
     ) {
@@ -208,6 +267,7 @@ fun StandByRootScreen(
                                 faceId = allFaces[faceIdx],
                                 accentColor = accentColor,
                                 beatMode = settings.beatMode,
+                                use24Hour = use24Hour,
                                 timeMillisProvider = { frameTimeState.value },
                                 minuteEpoch = minuteEpoch,
                                 secondEpoch = secondEpoch,
@@ -235,14 +295,19 @@ fun StandByRootScreen(
                             mediaBridge = mediaBridge,
                             nightModeActive = nightModeActive,
                             onCycleLeft = {
+                                hudInteractionSeq++
                                 val next = WidgetType.entries[(settings.leftWidget.ordinal + 1) % WidgetType.entries.size]
                                 scope.launch { prefs.setLeftWidget(next) }
                             },
                             onCycleRight = {
+                                hudInteractionSeq++
                                 val next = WidgetType.entries[(settings.rightWidget.ordinal + 1) % WidgetType.entries.size]
                                 scope.launch { prefs.setRightWidget(next) }
                             },
-                            onOpenChargingPanel = { activeOverlay = ActiveOverlay.CHARGING }
+                            onOpenChargingPanel = {
+                                hudInteractionSeq++
+                                activeOverlay = ActiveOverlay.CHARGING
+                            }
                         )
                     }
 
@@ -262,77 +327,98 @@ fun StandByRootScreen(
                             accentColor = accentColor,
                             minuteEpoch = minuteEpoch,
                             isOverheating = telemetry.isOverheating,
-                            privacyRedacted = privacyRedacted
+                            privacyRedacted = privacyRedacted,
+                            use24Hour = use24Hour
                         )
                     }
                 }
             }
         }
 
-        // Discreet top-left Dial & Movement Switcher trigger (44dp touch target)
-        Box(
-            modifier = Modifier
-                .align(Alignment.TopStart)
-                .padding(12.dp)
-                .size(44.dp)
-                .alpha(0.55f)
-                .clip(CircleShape)
-                .background(LumeColors.ElevatedSurface)
-                .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
-                .clickable { activeOverlay = ActiveOverlay.FACE_PICKER },
-            contentAlignment = Alignment.Center
-        ) {
-            TuneIcon(
-                color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextPrimary,
-                modifier = Modifier.size(18.dp)
-            )
-        }
-
-        // Bottom HUD: Subtle page indicator dots + ambient utility pill bar
-        Column(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = 8.dp),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(5.dp)
-        ) {
-            Row(
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
-                verticalAlignment = Alignment.CenterVertically
+        // Discreet top-left Dial & Movement Switcher trigger (fades out cleanly after 4s)
+        if (hudAlpha > 0.01f) {
+            Box(
+                modifier = Modifier
+                    .align(Alignment.TopStart)
+                    .padding(12.dp)
+                    .size(44.dp)
+                    .alpha(0.55f * hudAlpha)
+                    .clip(CircleShape)
+                    .background(LumeColors.ElevatedSurface)
+                    .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
+                    .clickable(enabled = hudVisible) {
+                        hudInteractionSeq++
+                        activeOverlay = ActiveOverlay.FACE_PICKER
+                    },
+                contentAlignment = Alignment.Center
             ) {
-                for (i in 0..3) {
-                    val selected = horizontalPagerState.currentPage == i
-                    Box(
-                        modifier = Modifier
-                            .width(if (selected) 18.dp else 6.dp)
-                            .height(5.dp)
-                            .clip(RoundedCornerShape(99.dp))
-                            .background(if (selected) accentColor else Color(0xFF383846))
-                            .clickable { scope.launch { horizontalPagerState.animateScrollToPage(i) } }
-                    )
-                }
+                TuneIcon(
+                    color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextPrimary,
+                    modifier = Modifier.size(18.dp)
+                )
             }
 
-            Row(
+            // Bottom HUD: Subtle page indicator dots + ambient utility pill bar
+            Column(
                 modifier = Modifier
-                    .clip(RoundedCornerShape(24.dp))
-                    .background(Color(0xB8101015))
-                    .border(1.dp, Color(0xFF24242E), RoundedCornerShape(24.dp))
-                    .padding(horizontal = 14.dp, vertical = 5.dp),
-                horizontalArrangement = Arrangement.spacedBy(16.dp),
-                verticalAlignment = Alignment.CenterVertically
+                    .align(Alignment.BottomCenter)
+                    .padding(bottom = 8.dp)
+                    .alpha(hudAlpha),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(5.dp)
             ) {
-                PillAction("Alarms", accentColor) { activeOverlay = ActiveOverlay.ALARMS }
-                PillAction("Stopwatch", Color(0xFFCCCCCC)) { activeOverlay = ActiveOverlay.STOPWATCH }
-                PillAction(
-                    String.format(Locale.US, "%.0fW · %d%%", telemetry.watts, telemetry.percent),
-                    if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFCCCCCC)
-                ) { activeOverlay = ActiveOverlay.CHARGING }
-                PillAction("Bixby", Color(0xFF64B5F6)) {
-                    bixbyStatus = if (privacyRedacted) {
-                        "Unlock device to use Bixby"
-                    } else {
-                        BixbyLauncher.launch(context)
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    for (i in 0..3) {
+                        val selected = horizontalPagerState.currentPage == i
+                        Box(
+                            modifier = Modifier
+                                .width(if (selected) 18.dp else 6.dp)
+                                .height(5.dp)
+                                .clip(RoundedCornerShape(99.dp))
+                                .background(if (selected) accentColor else Color(0xFF383846))
+                                .clickable(enabled = hudVisible) {
+                                    hudInteractionSeq++
+                                    scope.launch { horizontalPagerState.animateScrollToPage(i) }
+                                }
+                        )
+                    }
+                }
+
+                Row(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(24.dp))
+                        .background(Color(0xB8101015))
+                        .border(1.dp, Color(0xFF24242E), RoundedCornerShape(24.dp))
+                        .padding(horizontal = 14.dp, vertical = 5.dp),
+                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    PillAction("Alarms", accentColor, enabled = hudVisible) {
+                        hudInteractionSeq++
+                        activeOverlay = ActiveOverlay.ALARMS
+                    }
+                    PillAction("Stopwatch", Color(0xFFCCCCCC), enabled = hudVisible) {
+                        hudInteractionSeq++
+                        activeOverlay = ActiveOverlay.STOPWATCH
+                    }
+                    PillAction(
+                        String.format(Locale.US, "%.0fW · %d%%", telemetry.watts, telemetry.percent),
+                        if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFCCCCCC),
+                        enabled = hudVisible
+                    ) {
+                        hudInteractionSeq++
+                        activeOverlay = ActiveOverlay.CHARGING
+                    }
+                    PillAction("Bixby", Color(0xFF64B5F6), enabled = hudVisible) {
+                        hudInteractionSeq++
+                        bixbyStatus = if (privacyRedacted) {
+                            "Unlock device to use Bixby"
+                        } else {
+                            BixbyLauncher.launch(context)
+                        }
                     }
                 }
             }
@@ -486,14 +572,14 @@ fun StandByRootScreen(
 }
 
 @Composable
-private fun PillAction(label: String, color: Color, onClick: () -> Unit) {
+private fun PillAction(label: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
     Text(
         text = label,
         color = color,
         fontSize = 13.sp,
         fontWeight = FontWeight.Medium,
         modifier = Modifier
-            .clickable { onClick() }
+            .clickable(enabled = enabled) { onClick() }
             .padding(horizontal = 6.dp, vertical = 4.dp)
     )
 }

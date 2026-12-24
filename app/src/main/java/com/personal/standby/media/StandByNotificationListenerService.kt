@@ -58,7 +58,7 @@ class StandByNotificationListenerService : NotificationListenerService() {
                             else -> settings.allowWired || settings.allowWireless
                         }
                         if (allowed) {
-                            ChargingPromptNotifier.show(applicationContext)
+                            ChargingPromptNotifier.show(applicationContext, preferOverlay = settings.overlayLaunchEnabled)
                         }
                     }
                 }

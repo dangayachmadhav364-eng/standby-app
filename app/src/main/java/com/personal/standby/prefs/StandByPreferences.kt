@@ -32,6 +32,12 @@ enum class BeatMode(val displayName: String) {
     CONTINUOUS("Sweep")
 }
 
+enum class TimeFormatMode(val displayName: String) {
+    SYSTEM("Auto"),
+    HOUR_12("12h"),
+    HOUR_24("24h")
+}
+
 enum class WidgetType(val displayName: String) {
     CLOCK("Clock"),
     CALENDAR("Calendar & Alarm"),
@@ -51,6 +57,10 @@ data class StandBySettings(
     val defaultPage: Int = 0,
     val burnInProtectionEnabled: Boolean = true,
     val lockScreenPrivacyEnabled: Boolean = true,
+    val timeFormatMode: TimeFormatMode = TimeFormatMode.SYSTEM,
+    val autoFadeHudEnabled: Boolean = true,
+    val forceLandscapeDreamEnabled: Boolean = true,
+    val overlayLaunchEnabled: Boolean = false,
     val leftWidget: WidgetType = WidgetType.CLOCK,
     val rightWidget: WidgetType = WidgetType.MEDIA,
     val photoTreeUri: String = "",
@@ -77,6 +87,10 @@ class StandByPreferences(private val context: Context) {
         val DEFAULT_PAGE = intPreferencesKey("default_page")
         val BURN_IN_PROTECTION = booleanPreferencesKey("burn_in_protection")
         val LOCK_SCREEN_PRIVACY = booleanPreferencesKey("lock_screen_privacy")
+        val TIME_FORMAT_MODE = stringPreferencesKey("time_format_mode")
+        val AUTO_FADE_HUD = booleanPreferencesKey("auto_fade_hud")
+        val FORCE_LANDSCAPE_DREAM = booleanPreferencesKey("force_landscape_dream")
+        val OVERLAY_LAUNCH = booleanPreferencesKey("overlay_launch_enabled")
         val LEFT_WIDGET = stringPreferencesKey("left_widget")
         val RIGHT_WIDGET = stringPreferencesKey("right_widget")
         val PHOTO_TREE_URI = stringPreferencesKey("photo_tree_uri")
@@ -106,6 +120,12 @@ class StandByPreferences(private val context: Context) {
             defaultPage = (prefs[Keys.DEFAULT_PAGE] ?: 0).coerceIn(0, 3),
             burnInProtectionEnabled = prefs[Keys.BURN_IN_PROTECTION] ?: true,
             lockScreenPrivacyEnabled = prefs[Keys.LOCK_SCREEN_PRIVACY] ?: true,
+            timeFormatMode = prefs[Keys.TIME_FORMAT_MODE]?.let {
+                runCatching { TimeFormatMode.valueOf(it) }.getOrNull()
+            } ?: TimeFormatMode.SYSTEM,
+            autoFadeHudEnabled = prefs[Keys.AUTO_FADE_HUD] ?: true,
+            forceLandscapeDreamEnabled = prefs[Keys.FORCE_LANDSCAPE_DREAM] ?: true,
+            overlayLaunchEnabled = prefs[Keys.OVERLAY_LAUNCH] ?: false,
             leftWidget = prefs[Keys.LEFT_WIDGET]?.let {
                 runCatching { WidgetType.valueOf(it) }.getOrNull()
             } ?: WidgetType.CLOCK,
@@ -159,6 +179,22 @@ class StandByPreferences(private val context: Context) {
 
     suspend fun setLockScreenPrivacyEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.LOCK_SCREEN_PRIVACY] = enabled }
+    }
+
+    suspend fun setTimeFormatMode(mode: TimeFormatMode) {
+        context.dataStore.edit { it[Keys.TIME_FORMAT_MODE] = mode.name }
+    }
+
+    suspend fun setAutoFadeHudEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_FADE_HUD] = enabled }
+    }
+
+    suspend fun setForceLandscapeDreamEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.FORCE_LANDSCAPE_DREAM] = enabled }
+    }
+
+    suspend fun setOverlayLaunchEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.OVERLAY_LAUNCH] = enabled }
     }
 
     suspend fun setLeftWidget(widget: WidgetType) {

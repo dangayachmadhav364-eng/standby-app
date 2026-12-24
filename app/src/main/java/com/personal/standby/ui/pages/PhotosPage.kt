@@ -32,13 +32,11 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import com.personal.standby.ui.faces.TimeFormatHelper
 import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.text.SimpleDateFormat
-import java.util.Date
-import java.util.Locale
 
 @Composable
 fun PhotosPage(
@@ -48,6 +46,7 @@ fun PhotosPage(
     minuteEpoch: Long,
     isOverheating: Boolean,
     privacyRedacted: Boolean = false,
+    use24Hour: Boolean = true,
     modifier: Modifier = Modifier
 ) {
     if (isOverheating) {
@@ -66,8 +65,8 @@ fun PhotosPage(
         return
     }
 
-    val timeLabel = remember(minuteEpoch) {
-        SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date(minuteEpoch * 60_000L))
+    val timeLabel = remember(minuteEpoch, use24Hour) {
+        TimeFormatHelper.formatShortTime(minuteEpoch * 60_000L, use24Hour)
     }
 
     if (privacyRedacted) {

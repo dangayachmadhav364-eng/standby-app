@@ -6,6 +6,7 @@
 -keep class com.personal.standby.ui.SettingsActivity { *; }
 -keep class com.personal.standby.ui.LumeActivity { *; }
 -keep class com.personal.standby.dream.StandByDreamService { *; }
+-keep class com.personal.standby.overlay.LumeOverlayService { *; }
 -keep class com.personal.standby.media.StandByNotificationListenerService { *; }
 -keep class com.personal.standby.charging.ChargingJobService { *; }
 -keep class com.personal.standby.charging.DismissReceiver { *; }

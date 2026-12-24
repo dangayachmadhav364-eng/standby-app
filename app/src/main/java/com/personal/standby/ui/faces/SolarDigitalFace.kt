@@ -2,13 +2,14 @@ package com.personal.standby.ui.faces
 
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
-import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.width
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.remember
@@ -19,23 +20,23 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import java.text.SimpleDateFormat
 import java.util.Calendar
 import java.util.Date
-import java.util.Locale
+import kotlin.math.min
 
 @Composable
 fun SolarDigitalFace(
     accentColor: Color,
     secondEpoch: Long,
+    use24Hour: Boolean = true,
     isOverheating: Boolean,
     modifier: Modifier = Modifier
 ) {
-    val date = remember(secondEpoch) { Date(secondEpoch * 1000L) }
-    val timeStr = remember(secondEpoch) { SimpleDateFormat("HH:mm", Locale.getDefault()).format(date) }
-    val secStr = remember(secondEpoch) { SimpleDateFormat("ss", Locale.getDefault()).format(date) }
+    val formatted = remember(secondEpoch, use24Hour) {
+        TimeFormatHelper.formatEpoch(secondEpoch * 1000L, use24Hour)
+    }
     val hourOfDay = remember(secondEpoch / 60L) {
-        Calendar.getInstance().apply { time = date }.get(Calendar.HOUR_OF_DAY)
+        Calendar.getInstance().apply { time = Date(secondEpoch * 1000L) }.get(Calendar.HOUR_OF_DAY)
     }
 
     val (topColor, bottomColor, phaseLabel) = when (hourOfDay) {
@@ -55,34 +56,53 @@ fun SolarDigitalFace(
         modifier = modifier
             .fillMaxSize()
             .then(bgModifier)
-            .padding(24.dp),
+            .padding(horizontal = 24.dp, vertical = 20.dp),
         contentAlignment = Alignment.Center
     ) {
-        val isLandscape = maxWidth > maxHeight
+        val timeSp = min(maxWidth.value * 0.23f, maxHeight.value * 0.42f).coerceIn(50f, 152f)
+        val secSp = (timeSp * 0.20f).coerceIn(18f, 30f)
+
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             verticalArrangement = Arrangement.Center
         ) {
             Text(
-                text = if (isOverheating) "SOLAR • THERMAL SAFE" else phaseLabel,
+                text = if (isOverheating) "SOLAR · THERMAL SAFE" else phaseLabel,
                 color = accentColor,
-                fontSize = 15.sp,
+                fontSize = (timeSp * 0.11f).coerceIn(12f, 16f).sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 3.sp
+                letterSpacing = 3.sp,
+                maxLines = 1
             )
             Spacer(modifier = Modifier.height(6.dp))
             Text(
-                text = timeStr,
+                text = "${formatted.hourCompact}:${formatted.minute}",
                 color = Color.White,
-                fontSize = if (isLandscape) 144.sp else 104.sp,
-                fontWeight = FontWeight.ExtraLight
+                fontSize = timeSp.sp,
+                fontWeight = FontWeight.ExtraLight,
+                maxLines = 1,
+                softWrap = false
             )
-            Text(
-                text = secStr,
-                color = accentColor.copy(alpha = 0.85f),
-                fontSize = 28.sp,
-                fontWeight = FontWeight.Medium
-            )
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(
+                    text = formatted.second,
+                    color = accentColor.copy(alpha = 0.85f),
+                    fontSize = secSp.sp,
+                    fontWeight = FontWeight.Medium,
+                    maxLines = 1
+                )
+                if (formatted.amPm != null) {
+                    Spacer(modifier = Modifier.width(10.dp))
+                    Text(
+                        text = formatted.amPm,
+                        color = Color(0xFFC8C8D4),
+                        fontSize = (secSp * 0.78f).coerceIn(14f, 22f).sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.sp,
+                        maxLines = 1
+                    )
+                }
+            }
         }
     }
 }

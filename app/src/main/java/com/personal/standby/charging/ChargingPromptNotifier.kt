@@ -12,7 +12,7 @@ import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
 import androidx.core.content.ContextCompat
 import com.personal.standby.R
-import com.personal.standby.ui.LumeActivity
+import com.personal.standby.overlay.LumeLaunchRouter
 
 object ChargingPromptNotifier {
     private const val CHANNEL_ID = "lume_charging_prompt_v1"
@@ -37,21 +37,15 @@ object ChargingPromptNotifier {
         nm.createNotificationChannel(channel)
     }
 
-    fun show(context: Context): Boolean {
+    fun show(context: Context, preferOverlay: Boolean = false): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureChannel(context)
 
-        val launchIntent = Intent(context, LumeActivity::class.java).apply {
-            flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                Intent.FLAG_ACTIVITY_SINGLE_TOP
-            putExtra("from_charging_prompt", true)
-        }
-        val launchPending = PendingIntent.getActivity(
-            context,
-            10,
-            launchIntent,
-            PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+        val launchPending = LumeLaunchRouter.buildLaunchPendingIntent(
+            context = context,
+            requestCode = 10,
+            overlayEnabled = preferOverlay,
+            fromChargingPrompt = true
         )
 
         val dismissIntent = Intent(context, DismissReceiver::class.java)
