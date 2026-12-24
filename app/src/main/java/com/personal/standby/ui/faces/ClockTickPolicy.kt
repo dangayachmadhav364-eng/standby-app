@@ -28,12 +28,12 @@ object ClockTickPolicy {
 
         val analogVisible = when (currentPage) {
             0 -> selectedFace.isAnalog
-            1 -> leftWidget == WidgetType.CLOCK || rightWidget == WidgetType.CLOCK
+            1 -> (leftWidget == WidgetType.CLOCK || rightWidget == WidgetType.CLOCK) && selectedFace.isAnalog
             else -> false
         }
         if (!analogVisible) return TickRateMode.SECOND_ALIGNED
 
-        if (currentPage == 0 && selectedFace == ClockFaceId.CHRONOGRAPH && chronoRunning) {
+        if (selectedFace == ClockFaceId.CHRONOGRAPH && chronoRunning && (currentPage == 0 || leftWidget == WidgetType.CLOCK || rightWidget == WidgetType.CLOCK)) {
             return TickRateMode.VSYNC
         }
 

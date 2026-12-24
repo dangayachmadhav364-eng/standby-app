@@ -22,6 +22,8 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -32,6 +34,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -49,7 +52,9 @@ import com.personal.standby.ui.components.PlayIcon
 import com.personal.standby.ui.components.SkipNextIcon
 import com.personal.standby.ui.components.SkipPreviousIcon
 import com.personal.standby.ui.theme.LumeColors
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
 
 @Composable
@@ -58,11 +63,28 @@ fun MediaPage(
     mediaBridge: MediaControllerBridge,
     accentColor: Color,
     nightModeActive: Boolean = false,
+    ambientGlowEnabled: Boolean = true,
+    isOverheating: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val onAccent = LumeColors.onAccentColor(accentColor)
     var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
+    var extractedGlow by remember { mutableLongStateOf(0xFF000000L) }
+    LaunchedEffect(nowPlaying.albumArt, ambientGlowEnabled, nightModeActive, isOverheating) {
+        extractedGlow = if (!ambientGlowEnabled || nightModeActive || isOverheating || nowPlaying.albumArt == null) {
+            0xFF000000L
+        } else {
+            withContext(Dispatchers.Default) {
+                AlbumGlowExtractor.extractFromBitmap(nowPlaying.albumArt)
+            }
+        }
+    }
+    val glowColor by animateColorAsState(
+        targetValue = Color(extractedGlow),
+        animationSpec = tween(durationMillis = 600),
+        label = "albumGlow"
+    )
 
     LaunchedEffect(nowPlaying) {
         if (!nowPlaying.isPlaying) {
@@ -81,7 +103,11 @@ fun MediaPage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
+            .background(
+                Brush.radialGradient(
+                    colors = listOf(glowColor, Color.Black)
+                )
+            )
             .padding(start = 28.dp, top = 20.dp, end = 28.dp, bottom = 56.dp),
         contentAlignment = Alignment.Center
     ) {

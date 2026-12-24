@@ -85,16 +85,27 @@ private fun DrawScope.drawBezelPusher(
     )
 }
 
+private fun formatChronoTenths(ms: Long): String {
+    val totalTenths = ms.coerceAtLeast(0L) / 100L
+    val tenths = totalTenths % 10L
+    val totalSecs = totalTenths / 10L
+    val secs = totalSecs % 60L
+    val mins = (totalSecs / 60L) % 60L
+    return String.format(Locale.US, "%02d:%02d.%d", mins, secs, tenths)
+}
+
 @Composable
 fun ChronographAnalogFace(
     accentColor: Color,
     beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val running = ChronoStateHolder.running
     val onAccent = LumeColors.onAccentColor(accentColor)
+    val latestLap = ChronoStateHolder.laps.firstOrNull()
 
     var readoutMs by remember { mutableLongStateOf(ChronoStateHolder.elapsedAt(System.currentTimeMillis())) }
     LaunchedEffect(running, ChronoStateHolder.accumulatedMs) {
@@ -105,99 +116,30 @@ fun ChronographAnalogFace(
         }
     }
 
-    val totalTenths = readoutMs / 100L
-    val tenths = totalTenths % 10L
-    val totalSecs = totalTenths / 10L
-    val secs = totalSecs % 60L
-    val mins = (totalSecs / 60L) % 60L
-    val readoutText = String.format(Locale.US, "%02d:%02d.%d", mins, secs, tenths)
+    val readoutText = formatChronoTenths(readoutMs)
+    val tachyUnits = ChronoStateHolder.tachymeterUnitsPerHour(readoutMs)
+
+    val tachymeterMarks = remember {
+        listOf(
+            60 to 60.0, 65 to 55.38, 70 to 51.43, 80 to 45.0,
+            90 to 40.0, 100 to 36.0, 120 to 30.0, 150 to 24.0,
+            180 to 20.0, 240 to 15.0, 300 to 12.0, 400 to 9.0, 500 to 7.2
+        )
+    }
 
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 20.dp, vertical = 16.dp),
+            .background(if (compact) Color.Transparent else Color.Black)
+            .padding(horizontal = if (compact) 4.dp else 20.dp, vertical = if (compact) 4.dp else 16.dp),
         contentAlignment = Alignment.Center
     ) {
         val isLandscape = maxWidth > maxHeight
-        val dialSize = if (isLandscape) {
-            min(maxHeight.value * 0.84f, maxWidth.value * 0.54f).dp
-        } else {
-            min(maxWidth.value * 0.82f, maxHeight.value * 0.54f).dp
-        }
-
-        val pusherControls: @Composable () -> Unit = {
-            Column(
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                // Digital tabular readout pill
-                Text(
-                    text = readoutText,
-                    color = if (running) accentColor else LumeColors.TextPrimary,
-                    fontSize = 18.sp,
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = FontFamily.Monospace,
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(LumeColors.ElevatedSurface)
-                        .border(1.dp, if (running) accentColor else LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
-                        .padding(horizontal = 16.dp, vertical = 8.dp)
-                )
-
-                // Visible START / PAUSE tactile pill (48dp height, WCAG contrast)
-                Row(
-                    modifier = Modifier
-                        .widthIn(min = 128.dp)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(if (running) accentColor else LumeColors.ElevatedSurface)
-                        .border(1.2.dp, if (running) accentColor else LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            ChronoStateHolder.toggle()
-                            readoutMs = ChronoStateHolder.elapsedAt(System.currentTimeMillis())
-                        }
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = if (running) "PAUSE" else "START",
-                        color = if (running) onAccent else LumeColors.TextPrimary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                }
-
-                // Visible RESET pill
-                Row(
-                    modifier = Modifier
-                        .widthIn(min = 128.dp)
-                        .height(48.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(LumeColors.CardSurface)
-                        .border(1.2.dp, LumeColors.CardBorder, RoundedCornerShape(999.dp))
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            ChronoStateHolder.reset()
-                            readoutMs = 0L
-                        }
-                        .padding(horizontal = 20.dp),
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.Center
-                ) {
-                    Text(
-                        text = "RESET",
-                        color = LumeColors.TextSecondary,
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp
-                    )
-                }
-            }
-        }
+        val dialSize = when {
+            compact -> min(maxWidth.value, maxHeight.value) * 0.92f
+            isLandscape -> min(maxHeight.value * 0.84f, maxWidth.value * 0.54f)
+            else -> min(maxWidth.value * 0.82f, maxHeight.value * 0.54f)
+        }.dp
 
         val dial: @Composable () -> Unit = {
             Canvas(modifier = Modifier.size(dialSize)) {
@@ -207,10 +149,10 @@ fun ChronographAnalogFace(
                 val chronoSecs = (chronoElapsedMs / 1000.0) % 60.0
                 val chronoMins = (chronoElapsedMs / 60_000.0) % 30.0
 
-                val radius = size.minDimension * 0.45f
+                val radius = size.minDimension * 0.44f
                 val center = Offset(size.width / 2f, size.height / 2f)
 
-                // Sculpted mechanical bezel pushers at 2 o'clock (Start/Pause) & 4 o'clock (Reset)
+                // Sculpted mechanical bezel pushers at 2 o'clock (Start/Pause) & 4 o'clock (Lap/Reset)
                 drawBezelPusher(
                     center = center,
                     radius = radius,
@@ -225,11 +167,32 @@ fun ChronographAnalogFace(
                     hourPos = 4f,
                     depressed = false,
                     stemColor = Color(0xFF4A4A54),
-                    capColor = LumeColors.TextSecondary
+                    capColor = if (running) accentColor else LumeColors.TextSecondary
                 )
 
-                // Outer bezel & 60-minute track
-                drawCircle(Color(0xFF282832), radius * 0.98f, center, style = Stroke(radius * 0.035f))
+                // Outer bezel ring
+                drawCircle(Color(0xFF282832), radius * 0.99f, center, style = Stroke(radius * 0.032f))
+
+                // Tachymeter scale on outer bezel (hidden only on ultra-small compact cards)
+                if (!compact) {
+                    val tachyPaint = Paint().apply {
+                        isAntiAlias = true
+                        color = android.graphics.Color.rgb(160, 160, 174)
+                        textAlign = Paint.Align.CENTER
+                        textSize = (radius * 0.062f).coerceAtLeast(10f)
+                    }
+                    tachymeterMarks.forEach { (units, secPos) ->
+                        val rad = (secPos * 6.0 - 90.0) * (PI / 180.0)
+                        val tx = center.x + (radius * 1.07f * cos(rad)).toFloat()
+                        val ty = center.y + (radius * 1.07f * sin(rad)).toFloat() -
+                            (tachyPaint.descent() + tachyPaint.ascent()) / 2f
+                        if (units in setOf(60, 80, 100, 120, 150, 180, 240, 300, 400, 500)) {
+                            drawContext.canvas.nativeCanvas.drawText(units.toString(), tx, ty, tachyPaint)
+                        }
+                    }
+                }
+
+                // 60-minute inner track
                 for (i in 0 until 60) {
                     val rad = (i * 6.0 - 90.0) * (PI / 180.0)
                     val isHour = i % 5 == 0
@@ -308,7 +271,7 @@ fun ChronographAnalogFace(
                     cap = StrokeCap.Round
                 )
 
-                // Central sweeping chrono hand (sweeps chrono when active/elapsed, otherwise live time)
+                // Central sweeping chrono hand
                 val centralSec = if (running || ChronoStateHolder.accumulatedMs > 0L) chronoSecs.toFloat() else angles.seconds
                 val sRad = (centralSec * 6.0 - 90.0) * (PI / 180.0)
                 drawLine(
@@ -321,6 +284,107 @@ fun ChronographAnalogFace(
 
                 drawCircle(color = accentColor, radius = radius * 0.046f, center = center)
                 drawCircle(color = Color.Black, radius = radius * 0.018f, center = center)
+            }
+        }
+
+        if (compact) {
+            dial()
+            return@BoxWithConstraints
+        }
+
+        val pusherControls: @Composable () -> Unit = {
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(9.dp)
+            ) {
+                Text(
+                    text = readoutText,
+                    color = if (running) accentColor else LumeColors.TextPrimary,
+                    fontSize = 18.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = FontFamily.Monospace,
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LumeColors.ElevatedSurface)
+                        .border(1.dp, if (running) accentColor else LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
+                        .padding(horizontal = 16.dp, vertical = 8.dp)
+                )
+
+                if (tachyUnits != null) {
+                    Text(
+                        text = "$tachyUnits U/H",
+                        color = accentColor,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.2.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
+
+                // 2 o'clock pusher: START / PAUSE
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 128.dp)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(if (running) accentColor else LumeColors.ElevatedSurface)
+                        .border(1.2.dp, if (running) accentColor else LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            ChronoStateHolder.toggle()
+                            readoutMs = ChronoStateHolder.elapsedAt(System.currentTimeMillis())
+                        }
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (running) "PAUSE" else "START",
+                        color = if (running) onAccent else LumeColors.TextPrimary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+
+                // 4 o'clock pusher: LAP while running, RESET when paused
+                Row(
+                    modifier = Modifier
+                        .widthIn(min = 128.dp)
+                        .height(46.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(LumeColors.CardSurface)
+                        .border(1.2.dp, if (running) accentColor else LumeColors.CardBorder, RoundedCornerShape(999.dp))
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            if (running) {
+                                ChronoStateHolder.recordLap()
+                            } else {
+                                ChronoStateHolder.reset()
+                                readoutMs = 0L
+                            }
+                        }
+                        .padding(horizontal = 20.dp),
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
+                ) {
+                    Text(
+                        text = if (running) "LAP" else "RESET",
+                        color = if (running) accentColor else LumeColors.TextSecondary,
+                        fontSize = 13.5.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp
+                    )
+                }
+
+                if (latestLap != null) {
+                    Text(
+                        text = "L${latestLap.number} · ${formatChronoTenths(latestLap.deltaMs)}",
+                        color = LumeColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontFamily = FontFamily.Monospace
+                    )
+                }
             }
         }
 

@@ -2,19 +2,31 @@ package com.personal.standby.ui.faces
 
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import kotlin.math.roundToInt
+
+data class ChronoLap(
+    val number: Int,
+    val totalMs: Long,
+    val deltaMs: Long
+)
 
 /**
- * Persists chronograph stopwatch timing across vertical/horizontal pager swipes.
+ * Persists chronograph stopwatch timing and lap splits across vertical/horizontal pager swipes.
  */
 object ChronoStateHolder {
+    const val MAX_LAPS = 5
+
     var running by mutableStateOf(false)
         private set
     var accumulatedMs by mutableLongStateOf(0L)
         private set
     var startedAtMs by mutableLongStateOf(0L)
         private set
+
+    val laps = mutableStateListOf<ChronoLap>()
 
     fun elapsedAt(nowMs: Long): Long {
         return if (running) {
@@ -34,9 +46,36 @@ object ChronoStateHolder {
         }
     }
 
+    fun recordLap(nowMs: Long = System.currentTimeMillis()): ChronoLap? {
+        if (!running) return null
+        val total = elapsedAt(nowMs)
+        val prevTotal = laps.firstOrNull()?.totalMs ?: 0L
+        val lap = ChronoLap(
+            number = (laps.firstOrNull()?.number ?: 0) + 1,
+            totalMs = total,
+            deltaMs = (total - prevTotal).coerceAtLeast(0L)
+        )
+        laps.add(0, lap)
+        while (laps.size > MAX_LAPS) {
+            laps.removeAt(laps.lastIndex)
+        }
+        return lap
+    }
+
     fun reset() {
         running = false
         accumulatedMs = 0L
         startedAtMs = 0L
+        laps.clear()
+    }
+
+    /**
+     * Authentic bezel tachymeter calculation: units/hour = 3600 / seconds
+     * Valid on standard 60-second tachymeter scales for 7.2s..60.0s (500..60 units/hr).
+     */
+    fun tachymeterUnitsPerHour(elapsedMs: Long): Int? {
+        if (elapsedMs < 7_200L || elapsedMs > 60_000L) return null
+        val secs = elapsedMs / 1000.0
+        return (3600.0 / secs).roundToInt()
     }
 }

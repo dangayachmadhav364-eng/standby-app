@@ -1,0 +1,3 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources xmlns:tools="http://schemas.android.com/tools"
+    tools:keep="@drawable/ic_lume_launcher,@drawable/ic_lume_mono,@drawable/bg_squircle_icon,@drawable/ic_clock_dial,@drawable/ic_hand_hour,@drawable/ic_hand_minute,@drawable/ic_hand_second,@layout/widget_live_icon,@xml/widget_live_icon_info,@xml/standby_dream_info,@xml/network_security_config" />

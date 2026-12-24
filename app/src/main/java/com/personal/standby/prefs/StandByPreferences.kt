@@ -61,6 +61,8 @@ data class StandBySettings(
     val autoFadeHudEnabled: Boolean = true,
     val forceLandscapeDreamEnabled: Boolean = true,
     val overlayLaunchEnabled: Boolean = false,
+    val ambientAlbumGlowEnabled: Boolean = true,
+    val worldTimeCitiesCsv: String = "DEL,LON,NYC,TYO",
     val leftWidget: WidgetType = WidgetType.CLOCK,
     val rightWidget: WidgetType = WidgetType.MEDIA,
     val photoTreeUri: String = "",
@@ -91,6 +93,8 @@ class StandByPreferences(private val context: Context) {
         val AUTO_FADE_HUD = booleanPreferencesKey("auto_fade_hud")
         val FORCE_LANDSCAPE_DREAM = booleanPreferencesKey("force_landscape_dream")
         val OVERLAY_LAUNCH = booleanPreferencesKey("overlay_launch_enabled")
+        val AMBIENT_ALBUM_GLOW = booleanPreferencesKey("ambient_album_glow")
+        val WORLD_TIME_CITIES = stringPreferencesKey("world_time_cities_csv")
         val LEFT_WIDGET = stringPreferencesKey("left_widget")
         val RIGHT_WIDGET = stringPreferencesKey("right_widget")
         val PHOTO_TREE_URI = stringPreferencesKey("photo_tree_uri")
@@ -126,6 +130,8 @@ class StandByPreferences(private val context: Context) {
             autoFadeHudEnabled = prefs[Keys.AUTO_FADE_HUD] ?: true,
             forceLandscapeDreamEnabled = prefs[Keys.FORCE_LANDSCAPE_DREAM] ?: true,
             overlayLaunchEnabled = prefs[Keys.OVERLAY_LAUNCH] ?: false,
+            ambientAlbumGlowEnabled = prefs[Keys.AMBIENT_ALBUM_GLOW] ?: true,
+            worldTimeCitiesCsv = prefs[Keys.WORLD_TIME_CITIES] ?: "DEL,LON,NYC,TYO",
             leftWidget = prefs[Keys.LEFT_WIDGET]?.let {
                 runCatching { WidgetType.valueOf(it) }.getOrNull()
             } ?: WidgetType.CLOCK,
@@ -195,6 +201,14 @@ class StandByPreferences(private val context: Context) {
 
     suspend fun setOverlayLaunchEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.OVERLAY_LAUNCH] = enabled }
+    }
+
+    suspend fun setAmbientAlbumGlowEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AMBIENT_ALBUM_GLOW] = enabled }
+    }
+
+    suspend fun setWorldTimeCitiesCsv(csv: String) {
+        context.dataStore.edit { it[Keys.WORLD_TIME_CITIES] = csv }
     }
 
     suspend fun setLeftWidget(widget: WidgetType) {

@@ -1,6 +1,7 @@
 package com.personal.standby.charging
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.app.Notification
 import android.app.NotificationChannel
 import android.app.NotificationManager
@@ -37,6 +38,7 @@ object ChargingPromptNotifier {
         nm.createNotificationChannel(channel)
     }
 
+    @SuppressLint("MissingPermission")
     fun show(context: Context, preferOverlay: Boolean = false): Boolean {
         if (!hasNotificationPermission(context)) return false
         ensureChannel(context)

@@ -78,6 +78,7 @@ import com.personal.standby.ui.faces.ChronoStateHolder
 import com.personal.standby.ui.faces.ClockTickPolicy
 import com.personal.standby.ui.faces.StandByClockFaceHost
 import com.personal.standby.ui.faces.TimeFormatHelper
+import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.faces.rememberAdaptiveFrameTimeState
 import com.personal.standby.ui.pages.MediaPage
 import com.personal.standby.ui.pages.PhotosPage
@@ -273,6 +274,11 @@ fun StandByRootScreen(
                                 secondEpoch = secondEpoch,
                                 isOverheating = telemetry.isOverheating,
                                 nextAlarmLabel = nextAlarmLabel,
+                                worldTimeCitiesCsv = settings.worldTimeCitiesCsv,
+                                onCycleWorldCity = { idx ->
+                                    val updated = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
+                                    scope.launch { prefs.setWorldTimeCitiesCsv(updated) }
+                                },
                                 modifier = Modifier.fillMaxSize()
                             )
                         }
@@ -284,6 +290,9 @@ fun StandByRootScreen(
                             rightWidget = settings.rightWidget,
                             accentColor = accentColor,
                             beatMode = settings.beatMode,
+                            selectedFace = activeFace,
+                            use24Hour = use24Hour,
+                            worldTimeCitiesCsv = settings.worldTimeCitiesCsv,
                             timeMillisProvider = { frameTimeState.value },
                             minuteEpoch = minuteEpoch,
                             weather = weather,
@@ -304,6 +313,14 @@ fun StandByRootScreen(
                                 val next = WidgetType.entries[(settings.rightWidget.ordinal + 1) % WidgetType.entries.size]
                                 scope.launch { prefs.setRightWidget(next) }
                             },
+                            onSelectLeft = { next ->
+                                hudInteractionSeq++
+                                scope.launch { prefs.setLeftWidget(next) }
+                            },
+                            onSelectRight = { next ->
+                                hudInteractionSeq++
+                                scope.launch { prefs.setRightWidget(next) }
+                            },
                             onOpenChargingPanel = {
                                 hudInteractionSeq++
                                 activeOverlay = ActiveOverlay.CHARGING
@@ -316,7 +333,9 @@ fun StandByRootScreen(
                             nowPlaying = nowPlaying,
                             mediaBridge = mediaBridge,
                             accentColor = accentColor,
-                            nightModeActive = nightModeActive
+                            nightModeActive = nightModeActive,
+                            ambientGlowEnabled = settings.ambientAlbumGlowEnabled,
+                            isOverheating = telemetry.isOverheating
                         )
                     }
 
@@ -328,7 +347,8 @@ fun StandByRootScreen(
                             minuteEpoch = minuteEpoch,
                             isOverheating = telemetry.isOverheating,
                             privacyRedacted = privacyRedacted,
-                            use24Hour = use24Hour
+                            use24Hour = use24Hour,
+                            nightModeActive = nightModeActive
                         )
                     }
                 }

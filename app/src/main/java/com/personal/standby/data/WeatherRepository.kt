@@ -1,6 +1,7 @@
 package com.personal.standby.data
 
 import android.Manifest
+import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
@@ -89,6 +90,7 @@ class WeatherRepository(
             }
         }
 
+    @SuppressLint("MissingPermission")
     private fun resolveCoordinates(fallbackLat: Double, fallbackLon: Double): Pair<Double, Double> {
         val granted = ContextCompat.checkSelfPermission(
             context,

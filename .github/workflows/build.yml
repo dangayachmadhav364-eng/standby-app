@@ -1,46 +1,112 @@
-name: Build & Test Lume APK
+name: Build, Verify & Release Lume
 
 on:
   push:
     branches: [ "main" ]
+    tags: [ "v*" ]
   pull_request:
     branches: [ "main" ]
   workflow_dispatch:
+    inputs:
+      release_tag:
+        description: "Optional release tag to publish signed APK to GitHub Releases (e.g. v2.4.0)"
+        required: false
+        default: ""
+        type: string
+
+permissions:
+  contents: read
 
 jobs:
   build:
     runs-on: ubuntu-latest
+    outputs:
+      release_signed: ${{ steps.signing.outputs.release_signed }}
     steps:
       - name: Checkout repository
-        uses: actions/checkout@v4
+        uses: actions/checkout@v7
 
       - name: Setup JDK 17
-        uses: actions/setup-java@v4
+        uses: actions/setup-java@v6
         with:
           distribution: temurin
           java-version: 17
 
       - name: Setup Gradle 8.10.2
-        uses: gradle/actions/setup-gradle@v4
+        uses: gradle/actions/setup-gradle@v6
         with:
           gradle-version: 8.10.2
+          cache-provider: basic
 
-      - name: Run JVM Unit Tests & Build Debug APK
-        run: gradle testDebugUnitTest assembleDebug
+      - name: Configure release signing keystore (if GitHub Secrets are set)
+        id: signing
+        env:
+          KEYSTORE_B64: ${{ secrets.LUME_KEYSTORE_BASE64 }}
+          KEYSTORE_PASS: ${{ secrets.LUME_KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.LUME_KEY_ALIAS }}
+          KEY_PASS: ${{ secrets.LUME_KEY_PASSWORD }}
+        run: |
+          set -euo pipefail
+          if [ -n "$KEYSTORE_B64" ] && [ -n "$KEYSTORE_PASS" ] && [ -n "$KEY_ALIAS" ] && [ -n "$KEY_PASS" ]; then
+            KS_FILE="${RUNNER_TEMP}/lume-release.jks"
+            printf '%s' "$KEYSTORE_B64" | tr -d '\n\r ' | base64 --decode > "$KS_FILE"
+            chmod 600 "$KS_FILE"
+            echo "LUME_KEYSTORE_PATH=$KS_FILE" >> "$GITHUB_ENV"
+            echo "release_signed=true" >> "$GITHUB_OUTPUT"
+            echo "Release signing keystore decoded."
+          else
+            echo "release_signed=false" >> "$GITHUB_OUTPUT"
+            echo "Release signing secrets not configured — building unsigned release APK for R8/lint verification."
+          fi
 
-      - name: Upload Debug APK
-        uses: actions/upload-artifact@v4
+      - name: Run Unit Tests, Release Lint, Debug APK & R8-Shrunk Release APK
+        env:
+          LUME_KEYSTORE_PASSWORD: ${{ secrets.LUME_KEYSTORE_PASSWORD }}
+          LUME_KEY_ALIAS: ${{ secrets.LUME_KEY_ALIAS }}
+          LUME_KEY_PASSWORD: ${{ secrets.LUME_KEY_PASSWORD }}
+        run: gradle testDebugUnitTest lintRelease assembleDebug assembleRelease
+
+      - name: Verify Signed Release APK (v2+v3 Signature & Non-Debuggable)
+        if: steps.signing.outputs.release_signed == 'true'
+        run: |
+          set -euo pipefail
+          REL_APK="app/build/outputs/apk/release/app-release.apk"
+          if [ ! -f "$REL_APK" ]; then
+            echo "ERROR: Expected signed release APK at $REL_APK"
+            exit 1
+          fi
+          APKSIGNER="$(find "${ANDROID_HOME:-/usr/local/lib/android/sdk}/build-tools" -name apksigner | sort -V | tail -n 1)"
+          "$APKSIGNER" verify --verbose --print-certs "$REL_APK"
+
+      - name: Upload Lint Report on Failure
+        if: failure()
+        uses: actions/upload-artifact@v7
+        with:
+          name: lume-lint-report
+          path: app/build/reports/lint-results-release.*
+          if-no-files-found: ignore
+
+      - name: Upload Debug APK (for Emulator Smoke Test)
+        uses: actions/upload-artifact@v7
         with:
           name: lume-debug-apk
           path: app/build/outputs/apk/debug/*.apk
 
+      - name: Upload Release APK (R8-Shrunk)
+        uses: actions/upload-artifact@v7
+        with:
+          name: lume-release-apk
+          path: app/build/outputs/apk/release/*.apk
+
   remote-emulator-test:
     needs: build
     runs-on: ubuntu-latest
-    continue-on-error: true
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Download built Debug APK
-        uses: actions/download-artifact@v4
+        uses: actions/download-artifact@v8
         with:
           name: lume-debug-apk
           path: apk
@@ -51,7 +117,7 @@ jobs:
           sudo udevadm control --reload-rules
           sudo udevadm trigger --name-match=kvm
 
-      - name: Boot Android 14 Emulator, Launch Lume & Capture Screenshots
+      - name: Boot Android 14 Emulator, Run Smoke Test & Capture Screenshots
         uses: reactivecircus/android-emulator-runner@v2
         with:
           api-level: 34
@@ -60,50 +126,77 @@ jobs:
           profile: pixel_6
           emulator-options: -no-window -gpu swiftshader_indirect -noaudio -no-boot-anim
           disable-animations: true
-          script: |
-            mkdir -p screenshots
-            APK_PATH=$(find apk -name "*.apk" | head -n 1)
-            adb install -r "$APK_PATH"
-            adb shell pm grant com.personal.standby android.permission.POST_NOTIFICATIONS || true
-            adb shell pm grant com.personal.standby android.permission.READ_CALENDAR || true
-            adb shell pm grant com.personal.standby android.permission.ACCESS_COARSE_LOCATION || true
-            adb logcat -c
-
-            # 1. Settings screen (Portrait)
-            adb shell am start -W -n com.personal.standby/.ui.SettingsActivity
-            sleep 3
-            adb exec-out screencap -p > screenshots/01_settings.png
-
-            # 2. LumeActivity (Landscape - Page 0: Clocks / Chronograph)
-            adb shell am start -W -n com.personal.standby/.ui.LumeActivity
-            sleep 3
-            adb exec-out screencap -p > screenshots/02_lume_clocks.png
-
-            # 3. Swipe left to Page 1: Widgets (Clock + Media / Calendar)
-            adb shell input swipe 1800 540 400 540 300
-            sleep 2
-            adb exec-out screencap -p > screenshots/03_lume_widgets.png
-
-            # 4. Swipe left to Page 2: Dedicated Media Page
-            adb shell input swipe 1800 540 400 540 300
-            sleep 2
-            adb exec-out screencap -p > screenshots/04_lume_media.png
-
-            # 5. Swipe left to Page 3: Photos Page
-            adb shell input swipe 1800 540 400 540 300
-            sleep 2
-            adb exec-out screencap -p > screenshots/05_lume_photos.png
-
-            # 6. Check logcat for crashes
-            adb logcat -d > screenshots/logcat.txt
-            if grep -q "FATAL EXCEPTION" screenshots/logcat.txt; then
-              grep -A 25 "FATAL EXCEPTION" screenshots/logcat.txt
-              exit 1
-            fi
+          script: bash .github/scripts/emulator-smoke-test.sh
 
       - name: Upload Remote Emulator Screenshots & Logcat
         if: always()
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v7
         with:
           name: lume-remote-emulator-screenshots
           path: screenshots/
+
+  publish-release:
+    if: startsWith(github.ref, 'refs/tags/v') || (github.event_name == 'workflow_dispatch' && inputs.release_tag != '')
+    needs: [ build, remote-emulator-test ]
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Enforce Signed Release APK Before Public Publishing
+        env:
+          RELEASE_SIGNED: ${{ needs.build.outputs.release_signed }}
+        run: |
+          if [ "$RELEASE_SIGNED" != "true" ]; then
+            echo "ERROR: Cannot publish an unsigned/debug APK to public GitHub Releases."
+            echo "Configure these 4 Repository Secrets under Settings -> Secrets and variables -> Actions:"
+            echo "  LUME_KEYSTORE_BASE64, LUME_KEYSTORE_PASSWORD, LUME_KEY_ALIAS, LUME_KEY_PASSWORD"
+            echo "Tip: Run scripts/setup-release-signing.sh locally to generate your keystore."
+            exit 1
+          fi
+
+      - name: Download signed Release APK
+        uses: actions/download-artifact@v8
+        with:
+          name: lume-release-apk
+          path: release-apk
+
+      - name: Publish Signed Release APK & SHA-256 Checksum to GitHub Releases
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          EVENT_NAME: ${{ github.event_name }}
+          REF_NAME: ${{ github.ref_name }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+          TARGET_SHA: ${{ github.sha }}
+        run: |
+          set -euo pipefail
+          if [ "$EVENT_NAME" = "workflow_dispatch" ]; then
+            TAG_NAME="$INPUT_TAG"
+          else
+            TAG_NAME="$REF_NAME"
+          fi
+
+          if ! printf '%s' "$TAG_NAME" | grep -Eq '^v[0-9]+\.[0-9]+(\.[0-9]+)?([.-][0-9A-Za-z]+)*$'; then
+            echo "Invalid release tag format: $TAG_NAME (expected e.g. v2.4.0)"
+            exit 1
+          fi
+
+          APK_SRC="$(find release-apk -name 'app-release.apk' | head -n 1)"
+          if [ -z "$APK_SRC" ]; then
+            echo "ERROR: Signed app-release.apk not found in artifact."
+            exit 1
+          fi
+
+          OUT_APK="Lume-${TAG_NAME}.apk"
+          cp "$APK_SRC" "$OUT_APK"
+          sha256sum "$OUT_APK" > SHA256SUMS.txt
+          cat SHA256SUMS.txt
+
+          if gh release view "$TAG_NAME" --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release upload "$TAG_NAME" "$OUT_APK" SHA256SUMS.txt --repo "$GITHUB_REPOSITORY" --clobber
+          else
+            gh release create "$TAG_NAME" "$OUT_APK" SHA256SUMS.txt \
+              --repo "$GITHUB_REPOSITORY" \
+              --target "$TARGET_SHA" \
+              --title "Lume ${TAG_NAME}" \
+              --generate-notes
+          fi

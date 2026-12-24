@@ -19,6 +19,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.pager.VerticalPager
+import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
@@ -48,6 +50,7 @@ import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
 import com.personal.standby.prefs.BeatMode
+import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.WidgetType
 import com.personal.standby.ui.components.CycleIcon
 import com.personal.standby.ui.components.MusicPlaceholderIcon
@@ -56,7 +59,8 @@ import com.personal.standby.ui.components.PlayIcon
 import com.personal.standby.ui.components.SkipNextIcon
 import com.personal.standby.ui.components.SkipPreviousIcon
 import com.personal.standby.ui.components.StopwatchCard
-import com.personal.standby.ui.faces.ClassicAnalogFace
+import com.personal.standby.ui.faces.StandByClockFaceHost
+import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
 import kotlinx.coroutines.delay
 import java.util.Locale
@@ -67,6 +71,11 @@ fun WidgetsPage(
     rightWidget: WidgetType,
     accentColor: Color,
     beatMode: BeatMode,
+    selectedFace: ClockFaceId = ClockFaceId.CLASSIC,
+    use24Hour: Boolean = true,
+    worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
+    onSelectLeft: (WidgetType) -> Unit = { _ -> },
+    onSelectRight: (WidgetType) -> Unit = { _ -> },
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     weather: WeatherSnapshot?,
@@ -89,89 +98,118 @@ fun WidgetsPage(
             .padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 58.dp)
     ) {
         val isLandscape = maxWidth > maxHeight
+        val allTypes = remember { WidgetType.entries }
+        val leftPager = rememberPagerState(
+            initialPage = leftWidget.ordinal.coerceIn(0, allTypes.lastIndex),
+            pageCount = { allTypes.size }
+        )
+        val rightPager = rememberPagerState(
+            initialPage = rightWidget.ordinal.coerceIn(0, allTypes.lastIndex),
+            pageCount = { allTypes.size }
+        )
+
+        LaunchedEffect(leftWidget) {
+            if (leftPager.currentPage != leftWidget.ordinal) {
+                leftPager.scrollToPage(leftWidget.ordinal)
+            }
+        }
+        LaunchedEffect(leftPager.settledPage) {
+            val settled = allTypes[leftPager.settledPage]
+            if (settled != leftWidget) onSelectLeft(settled)
+        }
+        LaunchedEffect(rightWidget) {
+            if (rightPager.currentPage != rightWidget.ordinal) {
+                rightPager.scrollToPage(rightWidget.ordinal)
+            }
+        }
+        LaunchedEffect(rightPager.settledPage) {
+            val settled = allTypes[rightPager.settledPage]
+            if (settled != rightWidget) onSelectRight(settled)
+        }
+
+        val leftStack: @Composable (Modifier) -> Unit = { mod ->
+            Box(modifier = mod) {
+                VerticalPager(state = leftPager, modifier = Modifier.fillMaxSize()) { idx ->
+                    WidgetSlot(
+                        type = allTypes[idx],
+                        accentColor = accentColor,
+                        beatMode = beatMode,
+                        selectedFace = selectedFace,
+                        use24Hour = use24Hour,
+                        worldTimeCitiesCsv = worldTimeCitiesCsv,
+                        timeMillisProvider = timeMillisProvider,
+                        minuteEpoch = minuteEpoch,
+                        weather = weather,
+                        upcomingEvents = upcomingEvents,
+                        privacyRedacted = privacyRedacted,
+                        nextAlarmLabel = nextAlarmLabel,
+                        telemetry = telemetry,
+                        nowPlaying = nowPlaying,
+                        mediaBridge = mediaBridge,
+                        nightModeActive = nightModeActive,
+                        onCycle = onCycleLeft,
+                        onOpenChargingPanel = onOpenChargingPanel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                VerticalStackDots(
+                    count = allTypes.size,
+                    selected = leftPager.currentPage,
+                    accentColor = accentColor,
+                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
+                )
+            }
+        }
+
+        val rightStack: @Composable (Modifier) -> Unit = { mod ->
+            Box(modifier = mod) {
+                VerticalPager(state = rightPager, modifier = Modifier.fillMaxSize()) { idx ->
+                    WidgetSlot(
+                        type = allTypes[idx],
+                        accentColor = accentColor,
+                        beatMode = beatMode,
+                        selectedFace = selectedFace,
+                        use24Hour = use24Hour,
+                        worldTimeCitiesCsv = worldTimeCitiesCsv,
+                        timeMillisProvider = timeMillisProvider,
+                        minuteEpoch = minuteEpoch,
+                        weather = weather,
+                        upcomingEvents = upcomingEvents,
+                        privacyRedacted = privacyRedacted,
+                        nextAlarmLabel = nextAlarmLabel,
+                        telemetry = telemetry,
+                        nowPlaying = nowPlaying,
+                        mediaBridge = mediaBridge,
+                        nightModeActive = nightModeActive,
+                        onCycle = onCycleRight,
+                        onOpenChargingPanel = onOpenChargingPanel,
+                        modifier = Modifier.fillMaxSize()
+                    )
+                }
+                VerticalStackDots(
+                    count = allTypes.size,
+                    selected = rightPager.currentPage,
+                    accentColor = accentColor,
+                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)
+                )
+            }
+        }
+
         if (isLandscape) {
             Row(
                 modifier = Modifier.fillMaxSize(),
                 horizontalArrangement = Arrangement.spacedBy(18.dp)
             ) {
-                WidgetSlot(
-                    type = leftWidget,
-                    accentColor = accentColor,
-                    beatMode = beatMode,
-                    timeMillisProvider = timeMillisProvider,
-                    minuteEpoch = minuteEpoch,
-                    weather = weather,
-                    upcomingEvents = upcomingEvents,
-                    privacyRedacted = privacyRedacted,
-                    nextAlarmLabel = nextAlarmLabel,
-                    telemetry = telemetry,
-                    nowPlaying = nowPlaying,
-                    mediaBridge = mediaBridge,
-                    nightModeActive = nightModeActive,
-                    onCycle = onCycleLeft,
-                    onOpenChargingPanel = onOpenChargingPanel,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
-                WidgetSlot(
-                    type = rightWidget,
-                    accentColor = accentColor,
-                    beatMode = beatMode,
-                    timeMillisProvider = timeMillisProvider,
-                    minuteEpoch = minuteEpoch,
-                    weather = weather,
-                    upcomingEvents = upcomingEvents,
-                    privacyRedacted = privacyRedacted,
-                    nextAlarmLabel = nextAlarmLabel,
-                    telemetry = telemetry,
-                    nowPlaying = nowPlaying,
-                    mediaBridge = mediaBridge,
-                    nightModeActive = nightModeActive,
-                    onCycle = onCycleRight,
-                    onOpenChargingPanel = onOpenChargingPanel,
-                    modifier = Modifier.weight(1f).fillMaxHeight()
-                )
+                leftStack(Modifier.weight(1f).fillMaxHeight())
+                rightStack(Modifier.weight(1f).fillMaxHeight())
             }
         } else {
             Column(
                 modifier = Modifier.fillMaxSize(),
                 verticalArrangement = Arrangement.spacedBy(14.dp)
             ) {
-                WidgetSlot(
-                    type = leftWidget,
-                    accentColor = accentColor,
-                    beatMode = beatMode,
-                    timeMillisProvider = timeMillisProvider,
-                    minuteEpoch = minuteEpoch,
-                    weather = weather,
-                    upcomingEvents = upcomingEvents,
-                    privacyRedacted = privacyRedacted,
-                    nextAlarmLabel = nextAlarmLabel,
-                    telemetry = telemetry,
-                    nowPlaying = nowPlaying,
-                    mediaBridge = mediaBridge,
-                    nightModeActive = nightModeActive,
-                    onCycle = onCycleLeft,
-                    onOpenChargingPanel = onOpenChargingPanel,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
-                WidgetSlot(
-                    type = rightWidget,
-                    accentColor = accentColor,
-                    beatMode = beatMode,
-                    timeMillisProvider = timeMillisProvider,
-                    minuteEpoch = minuteEpoch,
-                    weather = weather,
-                    upcomingEvents = upcomingEvents,
-                    privacyRedacted = privacyRedacted,
-                    nextAlarmLabel = nextAlarmLabel,
-                    telemetry = telemetry,
-                    nowPlaying = nowPlaying,
-                    mediaBridge = mediaBridge,
-                    nightModeActive = nightModeActive,
-                    onCycle = onCycleRight,
-                    onOpenChargingPanel = onOpenChargingPanel,
-                    modifier = Modifier.weight(1f).fillMaxWidth()
-                )
+                leftStack(Modifier.weight(1f).fillMaxWidth())
+                rightStack(Modifier.weight(1f).fillMaxWidth())
             }
         }
     }
@@ -182,6 +220,11 @@ private fun WidgetSlot(
     type: WidgetType,
     accentColor: Color,
     beatMode: BeatMode,
+    selectedFace: ClockFaceId = ClockFaceId.CLASSIC,
+    use24Hour: Boolean = true,
+    worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
+    onSelectLeft: (WidgetType) -> Unit = { _ -> },
+    onSelectRight: (WidgetType) -> Unit = { _ -> },
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     weather: WeatherSnapshot?,
@@ -205,11 +248,18 @@ private fun WidgetSlot(
     ) {
         when (type) {
             WidgetType.CLOCK -> {
-                ClassicAnalogFace(
+                StandByClockFaceHost(
+                    faceId = selectedFace,
                     accentColor = accentColor,
                     beatMode = beatMode,
+                    use24Hour = use24Hour,
                     timeMillisProvider = timeMillisProvider,
                     minuteEpoch = minuteEpoch,
+                    secondEpoch = timeMillisProvider() / 1000L,
+                    isOverheating = telemetry.isOverheating,
+                    nextAlarmLabel = nextAlarmLabel,
+                    worldTimeCitiesCsv = worldTimeCitiesCsv,
+                    compact = true,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -517,6 +567,30 @@ private fun CompactMediaWidget(
             ) {
                 SkipNextIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(20.dp))
             }
+        }
+    }
+}
+
+@Composable
+private fun VerticalStackDots(
+    count: Int,
+    selected: Int,
+    accentColor: Color,
+    modifier: Modifier = Modifier
+) {
+    Column(
+        modifier = modifier,
+        verticalArrangement = Arrangement.spacedBy(4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally
+    ) {
+        for (i in 0 until count) {
+            Box(
+                modifier = Modifier
+                    .width(3.dp)
+                    .height(if (i == selected) 10.dp else 4.dp)
+                    .clip(RoundedCornerShape(99.dp))
+                    .background(if (i == selected) accentColor else Color(0xFF3E3E4C))
+            )
         }
     }
 }

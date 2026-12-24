@@ -72,6 +72,7 @@ import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.TimeFormatMode
+import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
 import com.personal.standby.widget.LiveClockWidgetProvider
 import kotlinx.coroutines.launch
@@ -236,7 +237,7 @@ private fun LumeSettingsScreen(
                 )
             }
             Text(
-                text = "v2.2",
+                text = "v2.4.0",
                 color = LumeColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -367,6 +368,9 @@ private fun LumeSettingsScreen(
             Spacer(modifier = Modifier.height(12.dp))
             HorizontalDivider(color = LumeColors.Divider)
 
+            OledToggleRow("Ambient Album-Art Glow (Media)", settings.ambientAlbumGlowEnabled, accent) {
+                scope.launch { prefs.setAmbientAlbumGlowEnabled(it) }
+            }
             OledToggleRow("Auto-Fade Bedside HUD (4s)", settings.autoFadeHudEnabled, accent) {
                 scope.launch { prefs.setAutoFadeHudEnabled(it) }
             }
@@ -422,7 +426,36 @@ private fun LumeSettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+
+            Spacer(modifier = Modifier.height(10.dp))
+            Text("World Time Cities (tap to cycle)", color = Color(0xFFB8B8C4), fontSize = 13.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            val worldCities = remember(settings.worldTimeCitiesCsv) {
+                WorldTimeCatalog.resolveCities(settings.worldTimeCitiesCsv)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                worldCities.forEachIndexed { idx, city ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(LumeColors.ElevatedSurface)
+                            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(12.dp))
+                            .clickable {
+                                val nextCsv = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
+                                scope.launch { prefs.setWorldTimeCitiesCsv(nextCsv) }
+                            }
+                            .padding(vertical = 10.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(city.code, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
+            Spacer(modifier = Modifier.height(10.dp))
             Box(
                 modifier = Modifier
                     .fillMaxWidth()

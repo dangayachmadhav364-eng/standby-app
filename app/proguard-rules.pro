@@ -1,8 +1,8 @@
-# Lume ProGuard / R8 Rules (ready for Phase 3D Release Minification)
+# Lume ProGuard / R8 Rules (Production Release)
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Keep Android manifest-declared components
+# Keep all Android manifest-declared components
 -keep class com.personal.standby.ui.SettingsActivity { *; }
 -keep class com.personal.standby.ui.LumeActivity { *; }
 -keep class com.personal.standby.dream.StandByDreamService { *; }
@@ -17,6 +17,12 @@
 
 # Keep enums persisted by name in DataStore
 -keepclassmembers enum com.personal.standby.prefs.** {
+    public static **[] values();
+    public static ** valueOf(java.lang.String);
+}
+
+# Keep enum names used in runtime state / policy helpers
+-keepclassmembers enum com.personal.standby.ui.faces.** {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }

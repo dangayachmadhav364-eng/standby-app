@@ -99,6 +99,9 @@ fun StandByClockFaceHost(
     secondEpoch: Long,
     isOverheating: Boolean,
     nextAlarmLabel: String?,
+    worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
+    onCycleWorldCity: ((Int) -> Unit)? = null,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     when (faceId) {
@@ -126,6 +129,7 @@ fun StandByClockFaceHost(
             accentColor = accentColor,
             beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.RAILWAY -> RailwayAnalogFace(
@@ -138,6 +142,9 @@ fun StandByClockFaceHost(
             accentColor = accentColor,
             beatMode = beatMode,
             use24Hour = use24Hour,
+            worldTimeCitiesCsv = worldTimeCitiesCsv,
+            onCycleCity = onCycleWorldCity,
+            compact = compact,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
             modifier = modifier

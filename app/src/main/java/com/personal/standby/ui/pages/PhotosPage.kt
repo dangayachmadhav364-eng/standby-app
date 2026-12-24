@@ -4,6 +4,8 @@ import android.content.Context
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -24,7 +26,9 @@ import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.layout.ContentScale
@@ -47,6 +51,7 @@ fun PhotosPage(
     isOverheating: Boolean,
     privacyRedacted: Boolean = false,
     use24Hour: Boolean = true,
+    nightModeActive: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     if (isOverheating) {
@@ -162,15 +167,35 @@ fun PhotosPage(
         contentAlignment = Alignment.Center
     ) {
         if (currentBitmap != null) {
-            Image(
-                bitmap = currentBitmap!!.asImageBitmap(),
-                contentDescription = "Slideshow photo",
-                contentScale = ContentScale.Crop,
-                modifier = Modifier.fillMaxSize()
+            Crossfade(
+                targetState = currentBitmap,
+                animationSpec = tween(durationMillis = 900),
+                label = "photoCrossfade"
+            ) { bmp ->
+                if (bmp != null) {
+                    Image(
+                        bitmap = bmp.asImageBitmap(),
+                        contentDescription = "Slideshow photo",
+                        contentScale = ContentScale.Crop,
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .alpha(if (nightModeActive) 0.38f else 1f)
+                    )
+                }
+            }
+            // Subtle top contrast scrim so clock stays legible over bright photos
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.verticalGradient(
+                            colors = listOf(Color(0x88000000), Color.Transparent, Color.Transparent)
+                        )
+                    )
             )
             Text(
                 text = timeLabel,
-                color = Color.White,
+                color = if (nightModeActive) LumeColors.NightCrimson else Color.White,
                 fontSize = 44.sp,
                 fontWeight = FontWeight.Bold,
                 modifier = Modifier
