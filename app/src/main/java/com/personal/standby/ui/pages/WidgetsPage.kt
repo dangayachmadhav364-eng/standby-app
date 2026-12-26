@@ -337,7 +337,7 @@ private fun WidgetSlot(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = (weather?.cityLabel ?: "WEATHER").uppercase(Locale.getDefault()),
+                        text = (weather?.cityLabel ?: "WEATHER").uppercase(androidx.compose.ui.platform.LocalLocale.current.platformLocale),
                         color = accentColor,
                         fontSize = 12.sp,
                         letterSpacing = 1.4.sp,
