@@ -64,6 +64,7 @@ import com.personal.standby.data.WeatherRepository
 import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
+import com.personal.standby.media.SleepTimerManager
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.StandByPreferences
@@ -176,6 +177,18 @@ fun StandByRootScreen(
         ms?.let {
             val day = SimpleDateFormat("EEE", Locale.getDefault()).format(Date(it))
             "$day ${TimeFormatHelper.formatShortTime(it, use24Hour)}"
+        }
+    }
+
+    // Global Media Sleep Timer watcher: pauses playback cleanly even if user swiped back to Clocks
+    LaunchedEffect(SleepTimerManager.endEpochMs) {
+        val targetEnd = SleepTimerManager.endEpochMs
+        if (targetEnd <= 0L) return@LaunchedEffect
+        val waitMs = targetEnd - System.currentTimeMillis()
+        if (waitMs > 0L) delay(waitMs)
+        if (SleepTimerManager.endEpochMs == targetEnd && targetEnd > 0L) {
+            SleepTimerManager.cancel()
+            mediaBridge.pause()
         }
     }
 
@@ -292,6 +305,7 @@ fun StandByRootScreen(
                             beatMode = settings.beatMode,
                             selectedFace = activeFace,
                             use24Hour = use24Hour,
+                            useFahrenheit = settings.useFahrenheit,
                             worldTimeCitiesCsv = settings.worldTimeCitiesCsv,
                             timeMillisProvider = { frameTimeState.value },
                             minuteEpoch = minuteEpoch,

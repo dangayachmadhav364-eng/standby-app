@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.data.BatteryTelemetry
 import com.personal.standby.data.CalendarEventItem
+import com.personal.standby.data.WeatherRepository
 import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
@@ -73,6 +74,7 @@ fun WidgetsPage(
     beatMode: BeatMode,
     selectedFace: ClockFaceId = ClockFaceId.CLASSIC,
     use24Hour: Boolean = true,
+    useFahrenheit: Boolean = false,
     worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
     onSelectLeft: (WidgetType) -> Unit = { _ -> },
     onSelectRight: (WidgetType) -> Unit = { _ -> },
@@ -136,6 +138,7 @@ fun WidgetsPage(
                         beatMode = beatMode,
                         selectedFace = selectedFace,
                         use24Hour = use24Hour,
+                        useFahrenheit = useFahrenheit,
                         worldTimeCitiesCsv = worldTimeCitiesCsv,
                         timeMillisProvider = timeMillisProvider,
                         minuteEpoch = minuteEpoch,
@@ -170,6 +173,7 @@ fun WidgetsPage(
                         beatMode = beatMode,
                         selectedFace = selectedFace,
                         use24Hour = use24Hour,
+                        useFahrenheit = useFahrenheit,
                         worldTimeCitiesCsv = worldTimeCitiesCsv,
                         timeMillisProvider = timeMillisProvider,
                         minuteEpoch = minuteEpoch,
@@ -222,6 +226,7 @@ private fun WidgetSlot(
     beatMode: BeatMode,
     selectedFace: ClockFaceId = ClockFaceId.CLASSIC,
     use24Hour: Boolean = true,
+    useFahrenheit: Boolean = false,
     worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
     onSelectLeft: (WidgetType) -> Unit = { _ -> },
     onSelectRight: (WidgetType) -> Unit = { _ -> },
@@ -340,8 +345,8 @@ private fun WidgetSlot(
                     )
                     if (weather != null) {
                         Column {
-                            Text("${weather.currentTempC}°", color = LumeColors.TextPrimary, fontSize = 52.sp, fontWeight = FontWeight.Light)
-                            Text("${weather.conditionText} · Feels ${weather.apparentTempC}°", color = LumeColors.TextSecondary, fontSize = 14.sp)
+                            Text(WeatherRepository.formatTemp(weather.currentTempC, useFahrenheit), color = LumeColors.TextPrimary, fontSize = 52.sp, fontWeight = FontWeight.Light)
+                            Text("${weather.conditionText} · Feels ${WeatherRepository.formatTemp(weather.apparentTempC, useFahrenheit)}", color = LumeColors.TextSecondary, fontSize = 14.sp)
                         }
                         Row(
                             modifier = Modifier.fillMaxWidth(),
@@ -350,7 +355,7 @@ private fun WidgetSlot(
                             weather.hourly.take(4).forEach { h ->
                                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                                     Text(h.hourLabel, color = LumeColors.TextMuted, fontSize = 12.sp)
-                                    Text("${h.tempC}°", color = LumeColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                                    Text("${WeatherRepository.convertTemp(h.tempC, useFahrenheit)}°", color = LumeColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
                                 }
                             }
                         }

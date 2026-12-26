@@ -46,6 +46,7 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
+import com.personal.standby.media.SleepTimerManager
 import com.personal.standby.ui.components.MusicPlaceholderIcon
 import com.personal.standby.ui.components.PauseIcon
 import com.personal.standby.ui.components.PlayIcon
@@ -70,6 +71,16 @@ fun MediaPage(
     val haptic = LocalHapticFeedback.current
     val onAccent = LumeColors.onAccentColor(accentColor)
     var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
+    var sleepRemainingMs by remember { mutableLongStateOf(SleepTimerManager.remainingMillis()) }
+    LaunchedEffect(SleepTimerManager.endEpochMs) {
+        sleepRemainingMs = SleepTimerManager.remainingMillis()
+        while (SleepTimerManager.endEpochMs > 0L) {
+            val rem = SleepTimerManager.remainingMillis()
+            sleepRemainingMs = rem
+            if (rem <= 0L) break
+            delay(1_000L)
+        }
+    }
     var extractedGlow by remember { mutableLongStateOf(0xFF000000L) }
     LaunchedEffect(nowPlaying.albumArt, ambientGlowEnabled, nightModeActive, isOverheating) {
         extractedGlow = if (!ambientGlowEnabled || nightModeActive || isOverheating || nowPlaying.albumArt == null) {
@@ -166,13 +177,41 @@ fun MediaPage(
                 modifier = Modifier.fillMaxWidth(),
                 verticalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                Text(
-                    text = "NOW PLAYING",
-                    color = LumeColors.TextSecondary,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.Bold
-                )
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "NOW PLAYING",
+                        color = LumeColors.TextSecondary,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    val sleepActive = sleepRemainingMs > 0L
+                    Text(
+                        text = if (sleepActive) "SLEEP · ${SleepTimerManager.formatCountdown(sleepRemainingMs)}" else "SLEEP · OFF",
+                        color = if (sleepActive) onAccent else LumeColors.TextSecondary,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 1.sp,
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(999.dp))
+                            .background(if (sleepActive) accentColor else LumeColors.ElevatedSurface)
+                            .border(
+                                1.dp,
+                                if (sleepActive) accentColor else LumeColors.CardBorder,
+                                RoundedCornerShape(999.dp)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                SleepTimerManager.cycle()
+                                sleepRemainingMs = SleepTimerManager.remainingMillis()
+                            }
+                            .padding(horizontal = 12.dp, vertical = 5.dp)
+                    )
+                }
                 Text(
                     text = nowPlaying.title,
                     color = LumeColors.TextPrimary,

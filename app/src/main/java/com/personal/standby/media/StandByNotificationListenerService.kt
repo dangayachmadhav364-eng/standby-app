@@ -11,6 +11,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.charging.UnplugReconnectStore
+import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.StandByPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -40,8 +42,6 @@ class StandByNotificationListenerService : NotificationListenerService() {
                             StandByPreferences(applicationContext).settingsFlow.first()
                         }.getOrNull() ?: return@launch
 
-                        if (!settings.chargingPromptEnabled) return@launch
-
                         val batteryIntent = applicationContext.registerReceiver(
                             null,
                             IntentFilter(Intent.ACTION_BATTERY_CHANGED)
@@ -57,9 +57,20 @@ class StandByNotificationListenerService : NotificationListenerService() {
                             isWired -> settings.allowWired
                             else -> settings.allowWired || settings.allowWireless
                         }
-                        if (allowed) {
-                            ChargingPromptNotifier.show(applicationContext, preferOverlay = settings.overlayLaunchEnabled)
+                        if (!allowed) return@launch
+
+                        // Under 20s reconnect after unplug killswitch -> resume immediately without asking
+                        if (UnplugReconnectStore.consumeAutoResumeIfWithinWindow(applicationContext)) {
+                            ChargingPromptNotifier.cancel(applicationContext)
+                            LumeLaunchRouter.launchForAutoResume(
+                                context = applicationContext,
+                                overlayEnabled = settings.overlayLaunchEnabled
+                            )
+                            return@launch
                         }
+
+                        if (!settings.chargingPromptEnabled) return@launch
+                        ChargingPromptNotifier.show(applicationContext, preferOverlay = settings.overlayLaunchEnabled)
                     }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {

@@ -6,6 +6,7 @@ import android.content.Context
 import android.content.Intent
 import android.provider.Settings
 import androidx.core.content.ContextCompat
+import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.ui.LumeActivity
 
 enum class LaunchTarget {
@@ -103,5 +104,44 @@ object LumeLaunchRouter {
                 context.startActivity(actIntent)
             }
         }
+    }
+
+    /**
+     * Silent auto-resume when power is reconnected within 20 seconds of an unplug kill.
+     * Relaunches Lume immediately without showing a permission/activation prompt;
+     * falls back to the notification only if the OS throws on background start.
+     */
+    fun launchForAutoResume(context: Context, overlayEnabled: Boolean): Boolean {
+        val target = resolveLaunchTarget(
+            overlayEnabled = overlayEnabled,
+            canDrawOverlays = canDrawOverlays(context),
+            isDeviceLocked = isDeviceLocked(context)
+        )
+        val launched = runCatching {
+            when (target) {
+                LaunchTarget.OVERLAY_SERVICE -> {
+                    val svcIntent = Intent(context, LumeOverlayService::class.java).apply {
+                        putExtra(LumeOverlayService.EXTRA_FROM_CHARGING, true)
+                    }
+                    ContextCompat.startForegroundService(context, svcIntent)
+                }
+                LaunchTarget.LUME_ACTIVITY -> {
+                    val actIntent = Intent(context, LumeActivity::class.java).apply {
+                        flags = Intent.FLAG_ACTIVITY_NEW_TASK or
+                            Intent.FLAG_ACTIVITY_CLEAR_TOP or
+                            Intent.FLAG_ACTIVITY_SINGLE_TOP
+                        putExtra("from_charging_prompt", true)
+                        putExtra("auto_resumed", true)
+                    }
+                    context.startActivity(actIntent)
+                }
+            }
+            true
+        }.getOrDefault(false)
+
+        if (!launched) {
+            ChargingPromptNotifier.show(context, preferOverlay = overlayEnabled)
+        }
+        return launched
     }
 }

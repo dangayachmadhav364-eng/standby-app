@@ -28,6 +28,8 @@ import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
 import com.personal.standby.R
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.charging.UnplugKillswitchPolicy
+import com.personal.standby.charging.UnplugReconnectStore
 import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
@@ -53,6 +55,10 @@ class LumeOverlayService : Service() {
         const val EXTRA_FROM_CHARGING = "extra_from_charging"
         private const val CHANNEL_ID = "lume_overlay_active_v1"
         private const val NOTIF_ID = 1042
+
+        @Volatile
+        var isRunning: Boolean = false
+            private set
     }
 
     private lateinit var windowManager: WindowManager
@@ -68,14 +74,23 @@ class LumeOverlayService : Service() {
     private var overlayView: ComposeView? = null
     private var layoutParams: WindowManager.LayoutParams? = null
     private var receiverRegistered = false
-    private var closeOnUnplug = false
+    private var wasPlugged = false
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_BATTERY_CHANGED -> batteryMonitor.refresh(intent)
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val telemetry = batteryMonitor.refresh(intent)
+                    if (telemetry.pluggedType != 0) {
+                        wasPlugged = true
+                    } else if (UnplugKillswitchPolicy.shouldKillOnBatteryUpdate(wasPlugged, telemetry.pluggedType)) {
+                        UnplugReconnectStore.recordUnplugKill(applicationContext)
+                        stopSelf()
+                    }
+                }
                 Intent.ACTION_POWER_DISCONNECTED -> {
-                    if (closeOnUnplug) stopSelf()
+                    UnplugReconnectStore.recordUnplugKill(applicationContext)
+                    stopSelf()
                 }
             }
         }
@@ -103,10 +118,6 @@ class LumeOverlayService : Service() {
             return START_NOT_STICKY
         }
 
-        if (intent?.getBooleanExtra(EXTRA_FROM_CHARGING, false) == true) {
-            closeOnUnplug = true
-        }
-
         if (overlayView != null) {
             return START_NOT_STICKY
         }
@@ -121,7 +132,8 @@ class LumeOverlayService : Service() {
         val initialSettings = runBlocking {
             runCatching { prefs.settingsFlow.first() }.getOrDefault(StandBySettings())
         }
-        batteryMonitor = BatteryMonitor(applicationContext).apply { refresh() }
+        batteryMonitor = BatteryMonitor(applicationContext)
+        wasPlugged = batteryMonitor.refresh().pluggedType != 0
         lightMonitor = AmbientLightMonitor(applicationContext).apply {
             updateThreshold(initialSettings.nightModeLuxThreshold)
         }
@@ -145,7 +157,7 @@ class LumeOverlayService : Service() {
             gravity = Gravity.CENTER
             screenOrientation = ActivityInfo.SCREEN_ORIENTATION_SENSOR_LANDSCAPE
             layoutInDisplayCutoutMode =
-                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES
+                WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
         }
         layoutParams = params
 
@@ -212,6 +224,7 @@ class LumeOverlayService : Service() {
         }
 
         overlayView = composeView
+        isRunning = true
         composeView.post {
             composeView.requestFocus()
             runCatching {
@@ -251,6 +264,7 @@ class LumeOverlayService : Service() {
     }
 
     override fun onDestroy() {
+        isRunning = false
         if (receiverRegistered) {
             runCatching { unregisterReceiver(powerReceiver) }
             receiverRegistered = false

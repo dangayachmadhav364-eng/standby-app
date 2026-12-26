@@ -167,6 +167,11 @@ class MediaControllerBridge(private val context: Context) {
         }
     }
 
+    fun pause() {
+        val ctrl = activeController ?: return
+        runCatching { ctrl.transportControls.pause() }
+    }
+
     fun next() {
         if (activeController == null) refreshSessions()
         val ctrl = activeController

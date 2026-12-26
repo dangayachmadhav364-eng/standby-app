@@ -15,6 +15,7 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.charging.UnplugReconnectStore
 import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
@@ -44,10 +45,16 @@ class StandByDreamService : DreamService() {
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
-                Intent.ACTION_POWER_DISCONNECTED -> finish()
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    UnplugReconnectStore.recordUnplugKill(applicationContext)
+                    finish()
+                }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val telemetry = batteryMonitor.refresh(intent)
                     if (!isAllowedForPluggedType(telemetry.pluggedType, currentSettings)) {
+                        if (telemetry.pluggedType == 0) {
+                            UnplugReconnectStore.recordUnplugKill(applicationContext)
+                        }
                         finish()
                     }
                 }

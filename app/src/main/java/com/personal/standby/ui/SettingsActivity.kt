@@ -44,6 +44,8 @@ import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
@@ -63,7 +65,10 @@ import androidx.core.view.WindowCompat
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
+import com.personal.standby.BuildConfig
 import com.personal.standby.charging.ChargingJobService
+import com.personal.standby.data.ReleaseInfo
+import com.personal.standby.data.ReleaseUpdateChecker
 import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.overlay.LumeLaunchRouter
@@ -193,6 +198,21 @@ private fun LumeSettingsScreen(
     }
 
     val perms = remember(refreshTick) { readPermissionStatus(context) }
+    var releaseInfo by remember { mutableStateOf<ReleaseInfo?>(null) }
+    var updateChecking by remember { mutableStateOf(false) }
+    var updateStatusText by remember { mutableStateOf("Checking GitHub Releases...") }
+
+    LaunchedEffect(Unit) {
+        updateChecking = true
+        val info = ReleaseUpdateChecker.checkLatestRelease(BuildConfig.VERSION_NAME, forceRefresh = false)
+        releaseInfo = info
+        updateChecking = false
+        updateStatusText = when {
+            info == null -> "Offline or rate-limited · Tap to retry"
+            info.isUpdateAvailable -> "Update available: ${info.tagName}"
+            else -> "Up to date (v${BuildConfig.VERSION_NAME})"
+        }
+    }
 
     val folderPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocumentTree()
@@ -237,7 +257,7 @@ private fun LumeSettingsScreen(
                 )
             }
             Text(
-                text = "v2.4.0",
+                text = "v${BuildConfig.VERSION_NAME}",
                 color = LumeColors.TextSecondary,
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
@@ -247,6 +267,68 @@ private fun LumeSettingsScreen(
                     .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
                     .padding(horizontal = 10.dp, vertical = 5.dp)
             )
+        }
+
+        // GitHub Release Update Banner (shown when a newer release exists on GitHub)
+        releaseInfo?.takeIf { it.isUpdateAvailable }?.let { update ->
+            Column(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(20.dp))
+                    .background(Color(0xFF1A1614))
+                    .border(1.5.dp, accent, RoundedCornerShape(20.dp))
+                    .padding(16.dp),
+                verticalArrangement = Arrangement.spacedBy(8.dp)
+            ) {
+                Row(
+                    modifier = Modifier.fillMaxWidth(),
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    Text(
+                        text = "UPDATE AVAILABLE · ${update.tagName}",
+                        color = accent,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.2.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = "Current v${BuildConfig.VERSION_NAME}",
+                        color = LumeColors.TextMuted,
+                        fontSize = 11.sp
+                    )
+                }
+                Text(
+                    text = update.title,
+                    color = LumeColors.TextPrimary,
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                if (update.notesPreview.isNotBlank()) {
+                    Text(
+                        text = update.notesPreview,
+                        color = LumeColors.TextSecondary,
+                        fontSize = 12.sp,
+                        maxLines = 2
+                    )
+                }
+                Box(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .height(42.dp)
+                        .clip(RoundedCornerShape(999.dp))
+                        .background(accent)
+                        .clickable {
+                            val targetUrl = update.releasePageUrl
+                            runCatching {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                            }
+                        },
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text("Open GitHub Release", color = onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                }
+            }
         }
 
         // Primary CTA
@@ -352,6 +434,17 @@ private fun LumeSettingsScreen(
                 accent = accent,
                 onAccent = onAccent,
                 onSelect = { idx -> scope.launch { prefs.setTimeFormatMode(TimeFormatMode.entries[idx]) } }
+            )
+
+            Spacer(modifier = Modifier.height(14.dp))
+            Text("Weather Temperature Unit", color = Color(0xFFB8B8C4), fontSize = 13.sp)
+            Spacer(modifier = Modifier.height(8.dp))
+            SegmentedBar(
+                labels = listOf("Celsius (°C)", "Fahrenheit (°F)"),
+                selectedIndex = if (settings.useFahrenheit) 1 else 0,
+                accent = accent,
+                onAccent = onAccent,
+                onSelect = { idx -> scope.launch { prefs.setUseFahrenheit(idx == 1) } }
             )
 
             Spacer(modifier = Modifier.height(14.dp))
@@ -575,6 +668,68 @@ private fun LumeSettingsScreen(
                 contentAlignment = Alignment.Center
             ) {
                 Text("Test Charging Notification", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+            }
+        }
+
+        // CARD 3: UPDATES & BEDSIDE BEHAVIOR
+        SettingsCard(title = "UPDATES & KILLSWITCH") {
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clickable(enabled = !updateChecking) {
+                        scope.launch {
+                            updateChecking = true
+                            updateStatusText = "Checking GitHub Releases..."
+                            val info = ReleaseUpdateChecker.checkLatestRelease(
+                                BuildConfig.VERSION_NAME,
+                                forceRefresh = true
+                            )
+                            releaseInfo = info
+                            updateChecking = false
+                            updateStatusText = when {
+                                info == null -> "Offline or rate-limited · Tap to retry"
+                                info.isUpdateAvailable -> "Update available: ${info.tagName}"
+                                else -> "Up to date (v${BuildConfig.VERSION_NAME})"
+                            }
+                        }
+                    }
+                    .padding(vertical = 8.dp),
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "GitHub Releases Update Check",
+                        color = LumeColors.TextPrimary,
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.SemiBold
+                    )
+                    Text(
+                        text = updateStatusText,
+                        color = LumeColors.TextMuted,
+                        fontSize = 12.sp
+                    )
+                }
+                Text(
+                    text = if (updateChecking) "..." else "Check",
+                    color = accent,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.Bold
+                )
+            }
+            HorizontalDivider(color = LumeColors.Divider)
+            Column(modifier = Modifier.padding(top = 10.dp)) {
+                Text(
+                    text = "Unplug Killswitch & 20s Auto-Resume",
+                    color = LumeColors.TextPrimary,
+                    fontSize = 13.sp,
+                    fontWeight = FontWeight.SemiBold
+                )
+                Text(
+                    text = "Unplugging closes Lume immediately across all modes. Plugging back in under 20 seconds resumes Lume automatically without re-prompting.",
+                    color = LumeColors.TextMuted,
+                    fontSize = 12.sp
+                )
             }
         }
 

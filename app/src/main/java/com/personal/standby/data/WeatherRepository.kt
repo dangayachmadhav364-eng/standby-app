@@ -6,7 +6,9 @@ import android.content.Context
 import android.content.pm.PackageManager
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
+import com.personal.standby.BuildConfig
 import com.personal.standby.prefs.StandByPreferences
+import kotlin.math.roundToInt
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.withContext
@@ -36,6 +38,12 @@ class WeatherRepository(
 ) {
     companion object {
         private const val REFRESH_INTERVAL_MS = 30 * 60 * 1000L
+
+        fun convertTemp(tempC: Int, useFahrenheit: Boolean): Int =
+            if (useFahrenheit) ((tempC * 9.0 / 5.0) + 32.0).roundToInt() else tempC
+
+        fun formatTemp(tempC: Int, useFahrenheit: Boolean): String =
+            "${convertTemp(tempC, useFahrenheit)}°${if (useFahrenheit) "F" else "C"}"
 
         fun wmoDescription(code: Int): String = when (code) {
             0 -> "Clear"
@@ -77,7 +85,7 @@ class WeatherRepository(
                 maxBytes = SafeNetworkGuard.MAX_WEATHER_JSON_BYTES,
                 connectTimeoutMs = 8000,
                 readTimeoutMs = 8000,
-                userAgent = "LumeAndroid/2.1",
+                userAgent = "LumeAndroid/${BuildConfig.VERSION_NAME}",
                 maxRedirects = 0,
                 allowedHosts = setOf("api.open-meteo.com")
             )?.toString(Charsets.UTF_8)

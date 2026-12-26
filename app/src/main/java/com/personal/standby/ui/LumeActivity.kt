@@ -16,6 +16,8 @@ import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.charging.UnplugKillswitchPolicy
+import com.personal.standby.charging.UnplugReconnectStore
 import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
@@ -42,13 +44,29 @@ class LumeActivity : ComponentActivity() {
     private lateinit var calendarRepo: CalendarRepository
     private lateinit var keyguardMonitor: KeyguardMonitor
     private var receiverRegistered = false
+    private var wasPlugged = false
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
-            if (intent?.action == Intent.ACTION_BATTERY_CHANGED) {
-                batteryMonitor.refresh(intent)
+            when (intent?.action) {
+                Intent.ACTION_POWER_DISCONNECTED -> {
+                    killOnUnplug()
+                }
+                Intent.ACTION_BATTERY_CHANGED -> {
+                    val telemetry = batteryMonitor.refresh(intent)
+                    if (telemetry.pluggedType != 0) {
+                        wasPlugged = true
+                    } else if (UnplugKillswitchPolicy.shouldKillOnBatteryUpdate(wasPlugged, telemetry.pluggedType)) {
+                        killOnUnplug()
+                    }
+                }
             }
         }
+    }
+
+    private fun killOnUnplug() {
+        UnplugReconnectStore.recordUnplugKill(applicationContext)
+        finishAndRemoveTask()
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -62,7 +80,8 @@ class LumeActivity : ComponentActivity() {
 
         prefs = StandByPreferences(applicationContext)
         val initialSettings = runBlocking { runCatching { prefs.settingsFlow.first() }.getOrDefault(StandBySettings()) }
-        batteryMonitor = BatteryMonitor(applicationContext).apply { refresh() }
+        batteryMonitor = BatteryMonitor(applicationContext)
+        wasPlugged = batteryMonitor.refresh().pluggedType != 0
         lightMonitor = AmbientLightMonitor(applicationContext)
         mediaBridge = MediaControllerBridge(applicationContext)
         weatherRepo = WeatherRepository(applicationContext, prefs)
@@ -119,12 +138,22 @@ class LumeActivity : ComponentActivity() {
     override fun onResume() {
         super.onResume()
         hideSystemBars()
-        batteryMonitor.refresh()
+        val currentTelemetry = batteryMonitor.refresh()
+        if (currentTelemetry.pluggedType != 0) {
+            wasPlugged = true
+        } else if (UnplugKillswitchPolicy.shouldKillOnBatteryUpdate(wasPlugged, currentTelemetry.pluggedType)) {
+            killOnUnplug()
+            return
+        }
         if (!receiverRegistered) {
+            val filter = IntentFilter().apply {
+                addAction(Intent.ACTION_BATTERY_CHANGED)
+                addAction(Intent.ACTION_POWER_DISCONNECTED)
+            }
             ContextCompat.registerReceiver(
                 this,
                 batteryReceiver,
-                IntentFilter(Intent.ACTION_BATTERY_CHANGED),
+                filter,
                 ContextCompat.RECEIVER_NOT_EXPORTED
             )
             receiverRegistered = true
