@@ -1,5 +1,6 @@
 package com.personal.standby.ui.components
 
+import androidx.compose.animation.core.Animatable
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -15,6 +16,8 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -24,12 +27,14 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.drawscope.clipRect
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.data.BatteryTelemetry
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeMotion
 import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import java.util.Locale
@@ -41,6 +46,15 @@ fun ChargingPanelOverlay(
     onClose: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val curveReveal = remember { Animatable(0f) }
+    LaunchedEffect(Unit) {
+        if (telemetry.isOverheating) {
+            curveReveal.snapTo(1f)
+        } else {
+            curveReveal.animateTo(1f, LumeMotion.curveRevealSpec())
+        }
+    }
+
     val timeFullStr = if (telemetry.timeToFullMillis > 0L) {
         val totalMin = telemetry.timeToFullMillis / 60_000L
         val h = totalMin / 60
@@ -194,19 +208,25 @@ fun ChargingPanelOverlay(
                         areaPath.lineTo(lastX, h)
                         areaPath.close()
 
-                        drawPath(
-                            path = areaPath,
-                            brush = Brush.verticalGradient(
-                                colors = listOf(accentColor.copy(alpha = 0.28f), Color.Transparent)
+                        val revealRight = (w * curveReveal.value).coerceIn(0f, w)
+                        clipRect(right = revealRight) {
+                            drawPath(
+                                path = areaPath,
+                                brush = Brush.verticalGradient(
+                                    colors = listOf(accentColor.copy(alpha = 0.28f), Color.Transparent)
+                                )
                             )
-                        )
-                        drawPath(
-                            path = linePath,
-                            color = accentColor,
-                            style = Stroke(width = 4.5f, cap = StrokeCap.Round)
-                        )
-                        drawCircle(accentColor.copy(alpha = 0.30f), radius = 12f, center = Offset(lastX, lastY))
-                        drawCircle(accentColor, radius = 5.5f, center = Offset(lastX, lastY))
+                            drawPath(
+                                path = linePath,
+                                color = accentColor,
+                                style = Stroke(width = 4.5f, cap = StrokeCap.Round)
+                            )
+                        }
+                        if (curveReveal.value > 0.92f) {
+                            val dotAlpha = ((curveReveal.value - 0.92f) / 0.08f).coerceIn(0f, 1f)
+                            drawCircle(accentColor.copy(alpha = 0.30f * dotAlpha), radius = 12f, center = Offset(lastX, lastY))
+                            drawCircle(accentColor.copy(alpha = dotAlpha), radius = 5.5f, center = Offset(lastX, lastY))
+                        }
                     }
                     Text(
                         text = String.format(Locale.US, "%.0fW", chartCeilingW),

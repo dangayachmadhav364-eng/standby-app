@@ -83,7 +83,7 @@ fun PhotosPage(
                     bgColor = LumeColors.DangerRedBg
                 )
                 LumeEmptyStateCard(
-                    title = "OVERHEAT GUARD (>40°C)",
+                    title = "OVERHEAT GUARD (≥45°C)",
                     subtitle = "Photo slideshow paused to protect AMOLED & battery.",
                     accentColor = LumeColors.DangerRed
                 )

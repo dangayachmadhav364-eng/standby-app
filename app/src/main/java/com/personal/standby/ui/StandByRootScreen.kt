@@ -4,14 +4,20 @@ import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
-import androidx.compose.animation.fadeIn
-import androidx.compose.animation.fadeOut
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.gestures.detectTapGestures
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -48,10 +54,13 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
-import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -78,10 +87,10 @@ import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.WidgetType
 import com.personal.standby.security.PrivacyRedactor
 import com.personal.standby.ui.components.AlarmsTimersOverlay
+import com.personal.standby.ui.components.ChargingPanelOverlay
 import com.personal.standby.ui.components.LumePrimaryPillButton
 import com.personal.standby.ui.components.LumeSecondaryPillButton
 import com.personal.standby.ui.components.LumeSegmentedTabs
-import com.personal.standby.ui.components.ChargingPanelOverlay
 import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.components.TuneIcon
 import com.personal.standby.ui.faces.ChronoStateHolder
@@ -94,14 +103,17 @@ import com.personal.standby.ui.pages.MediaPage
 import com.personal.standby.ui.pages.PhotosPage
 import com.personal.standby.ui.pages.WidgetsPage
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeMotion
 import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import com.personal.standby.ui.theme.LumeTouch
+import com.personal.standby.ui.theme.lumePressScale
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
 import java.util.Date
 import java.util.Locale
+import kotlin.math.roundToInt
 
 private enum class ActiveOverlay { NONE, FACE_PICKER, ALARMS, STOPWATCH, CHARGING }
 
@@ -155,8 +167,21 @@ fun StandByRootScreen(
     var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var upcomingEvents by remember { mutableStateOf<List<CalendarEventItem>>(emptyList()) }
     var activeOverlay by remember { mutableStateOf(ActiveOverlay.NONE) }
+    var lastOverlay by remember { mutableStateOf(ActiveOverlay.FACE_PICKER) }
+    val displayOverlay = if (activeOverlay != ActiveOverlay.NONE) activeOverlay else lastOverlay
 
     val ringingAlert by AlarmStateBus.ringing.collectAsState()
+    var lastRingingAlert by remember { mutableStateOf(ringingAlert) }
+    val displayRingingAlert = ringingAlert ?: lastRingingAlert
+
+    androidx.compose.runtime.SideEffect {
+        if (activeOverlay != ActiveOverlay.NONE && lastOverlay != activeOverlay) {
+            lastOverlay = activeOverlay
+        }
+        if (ringingAlert != null && lastRingingAlert != ringingAlert) {
+            lastRingingAlert = ringingAlert
+        }
+    }
 
     // Auto-fading bedside HUD state (fades out after 4s of inactivity, wakes on tap or swipe)
     var hudInteractionSeq by remember { mutableIntStateOf(0) }
@@ -291,6 +316,20 @@ fun StandByRootScreen(
                 state = horizontalPagerState,
                 modifier = Modifier.fillMaxSize()
             ) { page ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .graphicsLayer {
+                            if (!telemetry.isOverheating) {
+                                val offset = (horizontalPagerState.currentPage - page) +
+                                    horizontalPagerState.currentPageOffsetFraction
+                                val s = LumeMotion.pagerScale(offset, minScale = 0.94f)
+                                scaleX = s
+                                scaleY = s
+                                alpha = LumeMotion.pagerAlpha(offset, minAlpha = 0.35f)
+                            }
+                        }
+                ) {
                 when (page) {
                     0 -> {
                         VerticalPager(
@@ -312,7 +351,18 @@ fun StandByRootScreen(
                                     val updated = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
                                     scope.launch { prefs.setWorldTimeCitiesCsv(updated) }
                                 },
-                                modifier = Modifier.fillMaxSize()
+                                modifier = Modifier
+                                    .fillMaxSize()
+                                    .graphicsLayer {
+                                        if (!telemetry.isOverheating) {
+                                            val fOffset = (verticalFacePagerState.currentPage - faceIdx) +
+                                                verticalFacePagerState.currentPageOffsetFraction
+                                            val s = LumeMotion.pagerScale(fOffset, minScale = 0.92f)
+                                            scaleX = s
+                                            scaleY = s
+                                            alpha = LumeMotion.pagerAlpha(fOffset, minAlpha = 0.30f)
+                                        }
+                                    }
                             )
                         }
                     }
@@ -388,23 +438,26 @@ fun StandByRootScreen(
                         )
                     }
                 }
+                }
             }
         }
 
         // Discreet top-left Dial & Movement Switcher trigger (fades out cleanly after 4s)
         if (showHud) {
+            val tuneInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
                     .displayCutoutPadding()
                     .offset { if (settings.burnInProtectionEnabled) shiftOffsets[shiftIndex] else IntOffset.Zero }
-                    .padding(12.dp)
+                    .padding(all = 12.dp)
+                    .lumePressScale(tuneInteraction, pressedScale = 0.90f, enabled = hudVisible)
                     .size(44.dp)
                     .graphicsLayer { alpha = 0.55f * hudAlpha }
                     .clip(CircleShape)
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
-                    .clickable(enabled = hudVisible) {
+                    .clickable(interactionSource = tuneInteraction, indication = null, enabled = hudVisible) {
                         hudInteractionSeq++
                         activeOverlay = ActiveOverlay.FACE_PICKER
                     },
@@ -416,7 +469,7 @@ fun StandByRootScreen(
                 )
             }
 
-            // Bottom HUD: Accessible page indicator dots + bedside utility pill bar
+            // Bottom HUD: Accessible morphing page indicator dots + bedside utility pill bar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
@@ -431,12 +484,16 @@ fun StandByRootScreen(
                     horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val dotMinPx = with(density) { 6.dp.roundToPx() }
+                    val dotMaxPx = with(density) { 20.dp.roundToPx() }
+                    val dotHeightPx = with(density) { 5.dp.roundToPx() }
                     for (i in 0..3) {
-                        val selected = horizontalPagerState.currentPage == i
+                        val dotInteraction = remember(i) { MutableInteractionSource() }
                         Box(
                             modifier = Modifier
+                                .lumePressScale(dotInteraction, pressedScale = 0.86f, enabled = hudVisible)
                                 .height(24.dp)
-                                .clickable(enabled = hudVisible) {
+                                .clickable(interactionSource = dotInteraction, indication = null, enabled = hudVisible) {
                                     hudInteractionSeq++
                                     scope.launch { horizontalPagerState.animateScrollToPage(i) }
                                 }
@@ -445,10 +502,28 @@ fun StandByRootScreen(
                         ) {
                             Box(
                                 modifier = Modifier
-                                    .width(if (selected) 20.dp else 6.dp)
-                                    .height(5.dp)
+                                    .layout { measurable, constraints ->
+                                        val continuous = horizontalPagerState.currentPage +
+                                            horizontalPagerState.currentPageOffsetFraction
+                                        val activeFrac = LumeMotion.dotActiveFraction(i, continuous)
+                                        val w = (dotMinPx + (dotMaxPx - dotMinPx) * activeFrac).roundToInt()
+                                        val placeable = measurable.measure(
+                                            constraints.copy(
+                                                minWidth = w,
+                                                maxWidth = w,
+                                                minHeight = dotHeightPx,
+                                                maxHeight = dotHeightPx
+                                            )
+                                        )
+                                        layout(w, dotHeightPx) { placeable.placeRelative(0, 0) }
+                                    }
                                     .clip(RoundedCornerShape(LumeRadius.Pill))
-                                    .background(if (selected) accentColor else LumeColors.ElevatedBorder)
+                                    .drawBehind {
+                                        val continuous = horizontalPagerState.currentPage +
+                                            horizontalPagerState.currentPageOffsetFraction
+                                        val activeFrac = LumeMotion.dotActiveFraction(i, continuous)
+                                        drawRect(lerp(LumeColors.ElevatedBorder, accentColor, activeFrac))
+                                    }
                             )
                         }
                     }
@@ -487,13 +562,17 @@ fun StandByRootScreen(
             }
         }
 
-        // Smooth animated overlays
+        // Smooth spring-animated overlays (displayOverlay keeps exit frame visible until fade finishes)
         AnimatedVisibility(
             visible = activeOverlay != ActiveOverlay.NONE,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150))
+            enter = fadeIn(LumeMotion.sheetFadeIn()) +
+                scaleIn(initialScale = 0.94f, animationSpec = LumeMotion.sheetSpring()) +
+                slideInVertically(initialOffsetY = { it / 22 }),
+            exit = fadeOut(LumeMotion.sheetFadeOut()) +
+                scaleOut(targetScale = 0.96f, animationSpec = LumeMotion.sheetFadeOut()) +
+                slideOutVertically(targetOffsetY = { it / 28 })
         ) {
-            when (activeOverlay) {
+            when (displayOverlay) {
                 ActiveOverlay.FACE_PICKER -> {
                     FaceAndColorPickerOverlay(
                         selectedFace = settings.selectedFace,
@@ -527,7 +606,7 @@ fun StandByRootScreen(
                         modifier = Modifier
                             .fillMaxSize()
                             .background(LumeColors.ScrimOverlay)
-                            .padding(LumeSpace.Xxl),
+                            .padding(all = LumeSpace.Xxl),
                         contentAlignment = Alignment.Center
                     ) {
                         Column(
@@ -564,10 +643,12 @@ fun StandByRootScreen(
         // In-Dream Ringing Alarm/Timer Banner
         AnimatedVisibility(
             visible = ringingAlert != null,
-            enter = fadeIn(tween(180)),
-            exit = fadeOut(tween(150))
+            enter = fadeIn(LumeMotion.sheetFadeIn()) +
+                scaleIn(initialScale = 0.92f, animationSpec = LumeMotion.sheetSpring()),
+            exit = fadeOut(LumeMotion.sheetFadeOut()) +
+                scaleOut(targetScale = 0.95f, animationSpec = LumeMotion.sheetFadeOut())
         ) {
-            ringingAlert?.let { alert ->
+            displayRingingAlert?.let { alert ->
                 Box(
                     modifier = Modifier
                         .fillMaxSize()
@@ -641,11 +722,13 @@ fun StandByRootScreen(
 @Composable
 private fun PillAction(label: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
     val haptic = LocalHapticFeedback.current
+    val interactionSource = remember { MutableInteractionSource() }
     Box(
         modifier = Modifier
+            .lumePressScale(interactionSource, pressedScale = 0.92f, enabled = enabled)
             .heightIn(min = 38.dp)
             .clip(RoundedCornerShape(LumeRadius.Pill))
-            .clickable(enabled = enabled) {
+            .clickable(interactionSource = interactionSource, indication = null, enabled = enabled) {
                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                 onClick()
             }
@@ -672,13 +755,17 @@ private fun FaceAndColorPickerOverlay(
     onClose: () -> Unit
 ) {
     val haptic = LocalHapticFeedback.current
-    val activeAccent = Color(selectedAccent)
+    val activeAccent by animateColorAsState(
+        targetValue = Color(selectedAccent),
+        animationSpec = tween(durationMillis = 200, easing = LumeMotion.CrownEase),
+        label = "pickerAccent"
+    )
 
     Box(
         modifier = Modifier
             .fillMaxSize()
             .background(LumeColors.ScrimOverlay)
-            .padding(LumeSpace.Xl),
+            .padding(all = LumeSpace.Xl),
         contentAlignment = Alignment.Center
     ) {
         Column(
@@ -688,7 +775,7 @@ private fun FaceAndColorPickerOverlay(
                 .clip(RoundedCornerShape(LumeRadius.Overlay))
                 .background(LumeColors.CardSurface)
                 .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(LumeRadius.Overlay))
-                .padding(LumeSpace.Xl),
+                .padding(all = LumeSpace.Xl),
             verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
         ) {
             Row(
@@ -721,19 +808,35 @@ private fun FaceAndColorPickerOverlay(
 
             // 9 Clock Faces Row
             LazyRow(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
-                items(ClockFaceId.entries) { face ->
+                items(
+                    items = ClockFaceId.entries,
+                    key = { it.name },
+                    contentType = { "clockFaceChip" }
+                ) { face ->
                     val active = face == selectedFace
+                    val chipInteraction = remember(face.name) { MutableInteractionSource() }
+                    val chipBg by animateColorAsState(
+                        targetValue = if (active) LumeColors.SelectedSurface else LumeColors.ElevatedSurface,
+                        animationSpec = tween(durationMillis = 180, easing = LumeMotion.CrownEase),
+                        label = "faceChipBg"
+                    )
+                    val chipBorder by animateColorAsState(
+                        targetValue = if (active) activeAccent else LumeColors.CardBorder,
+                        animationSpec = tween(durationMillis = 180, easing = LumeMotion.CrownEase),
+                        label = "faceChipBorder"
+                    )
                     Box(
                         modifier = Modifier
+                            .lumePressScale(chipInteraction, pressedScale = 0.93f)
                             .heightIn(min = LumeTouch.CompactTarget)
                             .clip(RoundedCornerShape(LumeRadius.Chip))
-                            .background(if (active) LumeColors.SelectedSurface else LumeColors.ElevatedSurface)
+                            .background(chipBg)
                             .border(
                                 width = if (active) 2.dp else 1.dp,
-                                color = if (active) activeAccent else LumeColors.CardBorder,
+                                color = chipBorder,
                                 shape = RoundedCornerShape(LumeRadius.Chip)
                             )
-                            .clickable {
+                            .clickable(interactionSource = chipInteraction, indication = null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 onPickFace(face)
                             }
@@ -762,10 +865,17 @@ private fun FaceAndColorPickerOverlay(
                 ) {
                     LumeColors.AccentSwatches.forEach { (_, argb) ->
                         val active = argb == selectedAccent
+                        val swatchInteraction = remember(argb) { MutableInteractionSource() }
+                        val swatchScale = animateFloatAsState(
+                            targetValue = if (active) 1.14f else 1.0f,
+                            animationSpec = LumeMotion.microSpring(),
+                            label = "swatchScale"
+                        )
                         Box(
                             modifier = Modifier
+                                .lumePressScale(swatchInteraction, pressedScale = 0.86f)
                                 .size(LumeTouch.CompactTarget)
-                                .clickable {
+                                .clickable(interactionSource = swatchInteraction, indication = null) {
                                     haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                     onPickAccent(argb)
                                 },
@@ -774,6 +884,11 @@ private fun FaceAndColorPickerOverlay(
                             Box(
                                 modifier = Modifier
                                     .size(28.dp)
+                                    .graphicsLayer {
+                                        val s = swatchScale.value
+                                        scaleX = s
+                                        scaleY = s
+                                    }
                                     .clip(CircleShape)
                                     .background(Color(argb))
                                     .border(

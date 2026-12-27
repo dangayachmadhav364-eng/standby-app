@@ -1,13 +1,23 @@
 package com.personal.standby.ui.pages
 
 import android.os.SystemClock
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.Crossfade
 import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.slideInVertically
+import androidx.compose.animation.slideOutVertically
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -41,6 +51,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
@@ -61,9 +72,11 @@ import com.personal.standby.ui.components.PlayIcon
 import com.personal.standby.ui.components.SkipNextIcon
 import com.personal.standby.ui.components.SkipPreviousIcon
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeMotion
 import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import com.personal.standby.ui.theme.LumeTouch
+import com.personal.standby.ui.theme.lumePressScale
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -211,14 +224,25 @@ fun MediaPage(
 
         val isLandscape = maxWidth > maxHeight
         val artSize = if (isLandscape) (maxHeight.value * 0.62f).coerceIn(132f, 204f).dp else 184.dp
+        val artworkScale = animateFloatAsState(
+            targetValue = if (nowPlaying.isPlaying || isOverheating) 1.0f else 0.92f,
+            animationSpec = LumeMotion.artworkSpring(),
+            label = "artworkBreathScale"
+        )
 
         val artBlock: @Composable () -> Unit = {
+            val artShape = RoundedCornerShape(LumeRadius.Card)
             Box(
                 modifier = Modifier
                     .size(artSize)
-                    .clip(RoundedCornerShape(LumeRadius.Card))
+                    .graphicsLayer {
+                        val s = artworkScale.value
+                        scaleX = s
+                        scaleY = s
+                    }
+                    .clip(artShape)
                     .background(LumeColors.CardSurface)
-                    .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Card)),
+                    .border(1.dp, LumeColors.CardBorder, artShape),
                 contentAlignment = Alignment.Center
             ) {
                 Crossfade(
@@ -271,6 +295,7 @@ fun MediaPage(
                         "SLEEP · OFF"
                     }
                     val sleepShape = RoundedCornerShape(LumeRadius.Pill)
+                    val sleepInteraction = remember { MutableInteractionSource() }
                     val onSleepClick = {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         SleepTimerManager.cycle()
@@ -279,11 +304,12 @@ fun MediaPage(
                     if (sleepActive) {
                         Box(
                             modifier = Modifier
+                                .lumePressScale(sleepInteraction, pressedScale = 0.92f)
                                 .heightIn(min = 38.dp)
                                 .clip(sleepShape)
                                 .background(accentColor)
                                 .border(1.dp, accentColor, sleepShape)
-                                .clickable(onClick = onSleepClick)
+                                .clickable(interactionSource = sleepInteraction, indication = null, onClick = onSleepClick)
                                 .padding(horizontal = 14.dp, vertical = 6.dp),
                             contentAlignment = Alignment.Center
                         ) {
@@ -299,9 +325,10 @@ fun MediaPage(
                     } else {
                         LumeGlassSurface(
                             modifier = Modifier
+                                .lumePressScale(sleepInteraction, pressedScale = 0.92f)
                                 .heightIn(min = 38.dp)
                                 .clip(sleepShape)
-                                .clickable(onClick = onSleepClick),
+                                .clickable(interactionSource = sleepInteraction, indication = null, onClick = onSleepClick),
                             shape = sleepShape,
                             accentColor = accentColor,
                             reducedTransparency = reducedGlass
@@ -318,23 +345,34 @@ fun MediaPage(
                         }
                     }
                 }
-                Text(
-                    text = nowPlaying.title,
-                    color = LumeColors.TextPrimary,
-                    fontSize = 26.sp,
-                    fontWeight = FontWeight.Bold,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis
-                )
-                if (nowPlaying.artist.isNotBlank()) {
-                    Text(
-                        text = nowPlaying.artist,
-                        color = accentColor,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Medium,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                AnimatedContent(
+                    targetState = nowPlaying.title to nowPlaying.artist,
+                    transitionSpec = {
+                        (fadeIn(tween(220, easing = LumeMotion.CrownEase)) +
+                            slideInVertically(tween(220, easing = LumeMotion.CrownEase)) { it / 4 }) togetherWith
+                            (fadeOut(tween(150, easing = LumeMotion.CrownEase)) +
+                                slideOutVertically(tween(150, easing = LumeMotion.CrownEase)) { -it / 5 })
+                    },
+                    label = "trackMetaSwap"
+                ) { (title, artist) ->
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = title,
+                            color = LumeColors.TextPrimary,
+                            fontSize = 26.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        Text(
+                            text = artist.ifBlank { "\u00A0" },
+                            color = accentColor,
+                            fontSize = 16.sp,
+                            fontWeight = FontWeight.Medium,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
 
                 val dur = nowPlaying.durationMs.coerceAtLeast(1L)
@@ -381,11 +419,13 @@ fun MediaPage(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
+                    val prevInteraction = remember { MutableInteractionSource() }
                     LumeGlassSurface(
                         modifier = Modifier
+                            .lumePressScale(prevInteraction, pressedScale = 0.89f)
                             .size(LumeTouch.PrimaryCtaHeight)
                             .clip(CircleShape)
-                            .clickable {
+                            .clickable(interactionSource = prevInteraction, indication = null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 mediaBridge.previous()
                             },
@@ -409,32 +449,45 @@ fun MediaPage(
                             )
                         }
                     }
+                    val playInteraction = remember { MutableInteractionSource() }
                     Box(
                         modifier = Modifier
+                            .lumePressScale(playInteraction, pressedScale = 0.90f)
                             .size(64.dp)
                             .clip(CircleShape)
                             .background(accentColor)
                             .border(1.dp, playRimBrush, CircleShape)
-                            .clickable {
+                            .clickable(interactionSource = playInteraction, indication = null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 mediaBridge.playPause()
                             },
                         contentAlignment = Alignment.Center
                     ) {
-                        if (nowPlaying.isPlaying) {
-                            PauseIcon(color = onAccent, modifier = Modifier.size(26.dp))
-                        } else {
-                            PlayIcon(color = onAccent, modifier = Modifier.size(26.dp))
+                        AnimatedContent(
+                            targetState = nowPlaying.isPlaying,
+                            transitionSpec = {
+                                (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f, animationSpec = LumeMotion.microSpring())) togetherWith
+                                    (fadeOut(tween(100)) + scaleOut(targetScale = 0.72f, animationSpec = tween(100)))
+                            },
+                            label = "playPauseMorph"
+                        ) { playing ->
+                            if (playing) {
+                                PauseIcon(color = onAccent, modifier = Modifier.size(26.dp))
+                            } else {
+                                PlayIcon(color = onAccent, modifier = Modifier.size(26.dp))
+                            }
                         }
                     }
 
                     Spacer(modifier = Modifier.width(LumeSpace.Xxl))
 
+                    val nextInteraction = remember { MutableInteractionSource() }
                     LumeGlassSurface(
                         modifier = Modifier
+                            .lumePressScale(nextInteraction, pressedScale = 0.89f)
                             .size(LumeTouch.PrimaryCtaHeight)
                             .clip(CircleShape)
-                            .clickable {
+                            .clickable(interactionSource = nextInteraction, indication = null) {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 mediaBridge.next()
                             },

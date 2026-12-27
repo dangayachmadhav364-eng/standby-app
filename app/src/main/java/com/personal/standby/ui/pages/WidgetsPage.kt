@@ -68,9 +68,19 @@ import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.faces.StandByClockFaceHost
 import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeMotion
 import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import com.personal.standby.ui.theme.LumeTouch
+import com.personal.standby.ui.theme.lumePressScale
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.scaleOut
+import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -661,13 +671,15 @@ private fun CompactMediaWidget(
             horizontalArrangement = Arrangement.Center,
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val prevInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .lumePressScale(prevInteraction, pressedScale = 0.89f)
                     .size(LumeTouch.CompactTarget)
                     .clip(CircleShape)
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
-                    .clickable {
+                    .clickable(interactionSource = prevInteraction, indication = null) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         mediaBridge.previous()
                     },
@@ -678,33 +690,46 @@ private fun CompactMediaWidget(
 
             Spacer(modifier = Modifier.width(18.dp))
 
+            val playInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .lumePressScale(playInteraction, pressedScale = 0.90f)
                     .size(50.dp)
                     .clip(CircleShape)
                     .background(accentColor)
-                    .clickable {
+                    .clickable(interactionSource = playInteraction, indication = null) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         mediaBridge.playPause()
                     },
                 contentAlignment = Alignment.Center
             ) {
-                if (nowPlaying.isPlaying) {
-                    PauseIcon(color = onAccent, modifier = Modifier.size(20.dp))
-                } else {
-                    PlayIcon(color = onAccent, modifier = Modifier.size(20.dp))
+                AnimatedContent(
+                    targetState = nowPlaying.isPlaying,
+                    transitionSpec = {
+                        (fadeIn(tween(140)) + scaleIn(initialScale = 0.72f, animationSpec = LumeMotion.microSpring())) togetherWith
+                            (fadeOut(tween(100)) + scaleOut(targetScale = 0.72f, animationSpec = tween(100)))
+                    },
+                    label = "widgetPlayPauseMorph"
+                ) { playing ->
+                    if (playing) {
+                        PauseIcon(color = onAccent, modifier = Modifier.size(20.dp))
+                    } else {
+                        PlayIcon(color = onAccent, modifier = Modifier.size(20.dp))
+                    }
                 }
             }
 
             Spacer(modifier = Modifier.width(18.dp))
 
+            val nextInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
+                    .lumePressScale(nextInteraction, pressedScale = 0.89f)
                     .size(LumeTouch.CompactTarget)
                     .clip(CircleShape)
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
-                    .clickable {
+                    .clickable(interactionSource = nextInteraction, indication = null) {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         mediaBridge.next()
                     },
