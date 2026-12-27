@@ -86,14 +86,27 @@ class MediaControllerBridge(private val context: Context) {
     private var lastFallbackSnapshot: MediaNotificationSnapshot? = null
     private var started = false
     private var sessionListenerRegistered = false
+    private var pendingFallbackRunnable: Runnable? = null
 
     @Volatile private var lastLoadedUri: String? = null
     @Volatile private var lastLoadedUriBitmap: Bitmap? = null
 
+    private fun cancelPendingFallback() {
+        pendingFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        pendingFallbackRunnable = null
+    }
+
     private val controllerCallback = object : MediaController.Callback() {
-        override fun onPlaybackStateChanged(state: PlaybackState?) = publishFromController()
-        override fun onMetadataChanged(metadata: MediaMetadata?) = publishFromController()
+        override fun onPlaybackStateChanged(state: PlaybackState?) {
+            cancelPendingFallback()
+            publishFromController()
+        }
+        override fun onMetadataChanged(metadata: MediaMetadata?) {
+            cancelPendingFallback()
+            publishFromController()
+        }
         override fun onSessionDestroyed() {
+            cancelPendingFallback()
             mainHandler.post { refreshSessions() }
         }
     }
@@ -182,6 +195,7 @@ class MediaControllerBridge(private val context: Context) {
     }
 
     fun stop() {
+        cancelPendingFallback()
         MediaNotificationBridge.setMediaUpdateCallback(null)
         if (!started) return
         try {
@@ -199,119 +213,216 @@ class MediaControllerBridge(private val context: Context) {
     }
 
     fun playPause() {
+        cancelPendingFallback()
         if (activeController == null) refreshSessions()
         val ctrl = activeController
+        val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl?.packageName)
+            ?: lastFallbackSnapshot
         if (ctrl == null) {
-            val sent = sendPendingIntent(lastFallbackSnapshot?.playPauseIntent)
-            if (!sent) dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            val wantPlay = fallback?.isPlayingHint == false
+            val keyCode = if (fallback?.isPlayingHint == null) {
+                KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE
+            } else if (wantPlay) {
+                KeyEvent.KEYCODE_MEDIA_PLAY
+            } else {
+                KeyEvent.KEYCODE_MEDIA_PAUSE
+            }
+            if (!sendPendingIntent(fallback?.playPauseIntent)) {
+                dispatchSystemMediaKey(keyCode)
+            }
+            mainHandler.postDelayed({ refreshSessions() }, 300L)
             return
         }
-        val pb = ctrl.playbackState
-        val playing = pb?.state == PlaybackState.STATE_PLAYING ||
-            pb?.state == PlaybackState.STATE_BUFFERING
-        val actions = pb?.actions ?: 0L
 
-        val handled = try {
-            when {
-                playing && (actions and PlaybackState.ACTION_PAUSE) != 0L -> {
-                    ctrl.transportControls.pause()
-                    true
-                }
-                !playing && (actions and PlaybackState.ACTION_PLAY) != 0L -> {
-                    ctrl.transportControls.play()
-                    true
-                }
-                (actions and PlaybackState.ACTION_PLAY_PAUSE) != 0L -> {
-                    dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-                }
-                else -> {
-                    if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
-                        if (playing) ctrl.transportControls.pause() else ctrl.transportControls.play()
-                    }
-                    true
-                }
+        val pb = ctrl.playbackState
+        val wasPlaying = pb?.state == PlaybackState.STATE_PLAYING ||
+            pb?.state == PlaybackState.STATE_BUFFERING
+        val explicitKey = if (wasPlaying) KeyEvent.KEYCODE_MEDIA_PAUSE else KeyEvent.KEYCODE_MEDIA_PLAY
+
+        val sentPrimary = try {
+            if (wasPlaying) {
+                ctrl.transportControls.pause()
+            } else {
+                ctrl.transportControls.play()
             }
+            true
         } catch (_: Exception) {
             false
         }
-        if (!handled) {
-            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
-            if (!sendPendingIntent(fallback?.playPauseIntent)) {
-                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+
+        if (!sentPrimary) {
+            escalatePlayPause(ctrl, wasPlaying, explicitKey)
+            return
+        }
+
+        // Verify the player actually flipped state; if transportControls was silently dropped
+        // (common on OxygenOS / Bluetooth proxy / custom sessions), escalate with explicit key
+        // or notification PendingIntent without double-toggling.
+        val expectedToken = ctrl.sessionToken
+        val check = Runnable {
+            pendingFallbackRunnable = null
+            val current = activeController ?: return@Runnable
+            if (current.sessionToken != expectedToken) return@Runnable
+            val nowState = current.playbackState?.state
+            val isNowPlaying = nowState == PlaybackState.STATE_PLAYING ||
+                nowState == PlaybackState.STATE_BUFFERING
+            if (isNowPlaying == wasPlaying) {
+                escalatePlayPause(current, wasPlaying, explicitKey)
             }
         }
+        pendingFallbackRunnable = check
+        mainHandler.postDelayed(check, 450L)
+    }
+
+    private fun escalatePlayPause(ctrl: MediaController, wasPlaying: Boolean, explicitKey: Int) {
+        if (!dispatchControllerKey(ctrl, explicitKey)) {
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+                ?: lastFallbackSnapshot
+            val pi = fallback?.playPauseIntent
+            // Only send the toggle PendingIntent when we know playback hasn't already flipped
+            val currentPlaying = ctrl.playbackState?.state.let {
+                it == PlaybackState.STATE_PLAYING || it == PlaybackState.STATE_BUFFERING
+            }
+            if (currentPlaying == wasPlaying && sendPendingIntent(pi)) {
+                mainHandler.postDelayed({ refreshSessions() }, 300L)
+                return
+            }
+            dispatchSystemMediaKey(explicitKey)
+        }
+        mainHandler.postDelayed({ refreshSessions() }, 300L)
     }
 
     fun pause() {
+        cancelPendingFallback()
         val ctrl = activeController
-        if (ctrl != null) {
-            try {
-                ctrl.transportControls.pause()
-                return
-            } catch (_: Exception) {}
+        if (ctrl == null) {
+            if (_state.value.isPlaying) {
+                val fallback = MediaNotificationBridge.getFallbackSnapshot(null) ?: lastFallbackSnapshot
+                if (!sendPendingIntent(fallback?.playPauseIntent)) {
+                    dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+                }
+            }
+            return
         }
-        if (_state.value.isPlaying) {
-            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl?.packageName)
-            if (!sendPendingIntent(fallback?.playPauseIntent)) {
-                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+        val sentPrimary = try {
+            ctrl.transportControls.pause()
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!sentPrimary) {
+            escalatePlayPause(ctrl, wasPlaying = true, explicitKey = KeyEvent.KEYCODE_MEDIA_PAUSE)
+            return
+        }
+        val expectedToken = ctrl.sessionToken
+        val check = Runnable {
+            pendingFallbackRunnable = null
+            val current = activeController ?: return@Runnable
+            if (current.sessionToken != expectedToken) return@Runnable
+            val st = current.playbackState?.state
+            if (st == PlaybackState.STATE_PLAYING || st == PlaybackState.STATE_BUFFERING) {
+                escalatePlayPause(current, wasPlaying = true, explicitKey = KeyEvent.KEYCODE_MEDIA_PAUSE)
             }
         }
+        pendingFallbackRunnable = check
+        mainHandler.postDelayed(check, 450L)
     }
 
     fun next() {
+        cancelPendingFallback()
         if (activeController == null) refreshSessions()
         val ctrl = activeController
         if (ctrl == null) {
-            if (!sendPendingIntent(lastFallbackSnapshot?.nextIntent)) {
-                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
-            }
-            return
-        }
-        val handled = try {
-            val actions = ctrl.playbackState?.actions ?: 0L
-            if ((actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L || actions == 0L) {
-                ctrl.transportControls.skipToNext()
-                true
-            } else {
-                dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_NEXT)
-            }
-        } catch (_: Exception) {
-            false
-        }
-        if (!handled) {
-            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(null) ?: lastFallbackSnapshot
             if (!sendPendingIntent(fallback?.nextIntent)) {
                 dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
             }
-        }
-    }
-
-    fun previous() {
-        if (activeController == null) refreshSessions()
-        val ctrl = activeController
-        if (ctrl == null) {
-            if (!sendPendingIntent(lastFallbackSnapshot?.prevIntent)) {
-                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            }
+            mainHandler.postDelayed({ refreshSessions() }, 350L)
             return
         }
-        val handled = try {
-            val actions = ctrl.playbackState?.actions ?: 0L
-            if ((actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L || actions == 0L) {
-                ctrl.transportControls.skipToPrevious()
-                true
-            } else {
-                dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
-            }
+        val beforeTitle = ctrl.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: ctrl.metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        val beforePos = ctrl.playbackState?.position ?: -1L
+        val sentPrimary = try {
+            ctrl.transportControls.skipToNext()
+            true
         } catch (_: Exception) {
             false
         }
-        if (!handled) {
-            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+        if (!sentPrimary) {
+            escalateSkip(ctrl, isNext = true)
+            return
+        }
+        val expectedToken = ctrl.sessionToken
+        val check = Runnable {
+            pendingFallbackRunnable = null
+            val current = activeController ?: return@Runnable
+            if (current.sessionToken != expectedToken) return@Runnable
+            val afterTitle = current.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: current.metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            val afterPos = current.playbackState?.position ?: -1L
+            val trackChanged = afterTitle != beforeTitle || (beforePos > 3_000L && afterPos in 0L..2_500L)
+            if (!trackChanged) {
+                escalateSkip(current, isNext = true)
+            }
+        }
+        pendingFallbackRunnable = check
+        mainHandler.postDelayed(check, 600L)
+    }
+
+    fun previous() {
+        cancelPendingFallback()
+        if (activeController == null) refreshSessions()
+        val ctrl = activeController
+        if (ctrl == null) {
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(null) ?: lastFallbackSnapshot
             if (!sendPendingIntent(fallback?.prevIntent)) {
                 dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
             }
+            mainHandler.postDelayed({ refreshSessions() }, 350L)
+            return
         }
+        val beforeTitle = ctrl.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+            ?: ctrl.metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+        val beforePos = ctrl.playbackState?.position ?: -1L
+        val sentPrimary = try {
+            ctrl.transportControls.skipToPrevious()
+            true
+        } catch (_: Exception) {
+            false
+        }
+        if (!sentPrimary) {
+            escalateSkip(ctrl, isNext = false)
+            return
+        }
+        val expectedToken = ctrl.sessionToken
+        val check = Runnable {
+            pendingFallbackRunnable = null
+            val current = activeController ?: return@Runnable
+            if (current.sessionToken != expectedToken) return@Runnable
+            val afterTitle = current.metadata?.getString(MediaMetadata.METADATA_KEY_TITLE)
+                ?: current.metadata?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)
+            val afterPos = current.playbackState?.position ?: -1L
+            val changed = afterTitle != beforeTitle || (beforePos > 3_000L && afterPos in 0L..2_500L)
+            if (!changed) {
+                escalateSkip(current, isNext = false)
+            }
+        }
+        pendingFallbackRunnable = check
+        mainHandler.postDelayed(check, 600L)
+    }
+
+    private fun escalateSkip(ctrl: MediaController, isNext: Boolean) {
+        val keyCode = if (isNext) KeyEvent.KEYCODE_MEDIA_NEXT else KeyEvent.KEYCODE_MEDIA_PREVIOUS
+        if (!dispatchControllerKey(ctrl, keyCode)) {
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+                ?: lastFallbackSnapshot
+            val pi = if (isNext) fallback?.nextIntent else fallback?.prevIntent
+            if (!sendPendingIntent(pi)) {
+                dispatchSystemMediaKey(keyCode)
+            }
+        }
+        mainHandler.postDelayed({ refreshSessions() }, 350L)
     }
 
     fun seekTo(posMs: Long) {
@@ -407,7 +518,7 @@ class MediaControllerBridge(private val context: Context) {
                     title = fallback.title,
                     artist = fallback.artist,
                     albumArt = fallback.largeIcon,
-                    isPlaying = false,
+                    isPlaying = fallback.isPlayingHint ?: false,
                     positionMs = 0L,
                     durationMs = 0L,
                     playbackSpeed = 1f,

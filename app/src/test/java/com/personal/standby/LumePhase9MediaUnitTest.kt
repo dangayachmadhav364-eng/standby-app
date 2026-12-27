@@ -1,8 +1,10 @@
 package com.personal.standby
 
+import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.MediaNotificationBridge
 import com.personal.standby.media.SessionCandidate
+import com.personal.standby.media.StandByNotificationListenerService
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertTrue
@@ -100,5 +102,50 @@ class LumePhase9MediaUnitTest {
             SessionCandidate(isPlayingOrBuffering = false, hasTitle = true, hasActions = false)
         )
         assertEquals(1, MediaControllerBridge.pickBestSessionIndex(pausedWithTitleBeatsDead))
+    }
+
+    @Test
+    fun resolveCompactActionIndicesPrefersValidExtraAndFallsBackSafely() {
+        assertEquals(
+            listOf(1, 2, 3),
+            StandByNotificationListenerService.resolveCompactActionIndices(intArrayOf(1, 2, 3), actionCount = 5)
+        )
+        assertEquals(
+            listOf(1, 2),
+            StandByNotificationListenerService.resolveCompactActionIndices(intArrayOf(-1, 1, 1, 2, 9), actionCount = 4)
+        )
+        assertEquals(
+            listOf(0, 1, 2),
+            StandByNotificationListenerService.resolveCompactActionIndices(null, actionCount = 5)
+        )
+        assertEquals(
+            listOf(0),
+            StandByNotificationListenerService.resolveCompactActionIndices(intArrayOf(9), actionCount = 1)
+        )
+        assertEquals(
+            emptyList<Int>(),
+            StandByNotificationListenerService.resolveCompactActionIndices(null, actionCount = 0)
+        )
+    }
+
+    @Test
+    fun computeOverheatingUsesRealisticThresholdsAndHysteresis() {
+        // Normal fast-charging temps (40–44.9 °C) must NOT throttle clocks to 1 Hz
+        assertFalse(BatteryMonitor.computeOverheating(40.1f, wasOverheating = false))
+        assertFalse(BatteryMonitor.computeOverheating(42.5f, wasOverheating = false))
+        assertFalse(BatteryMonitor.computeOverheating(44.9f, wasOverheating = false))
+
+        // Triggers at 45.0 °C+
+        assertTrue(BatteryMonitor.computeOverheating(45.0f, wasOverheating = false))
+        assertTrue(BatteryMonitor.computeOverheating(46.2f, wasOverheating = false))
+
+        // Hysteresis keeps thermal-safe active until temp drops to <= 42.0 °C
+        assertTrue(BatteryMonitor.computeOverheating(43.5f, wasOverheating = true))
+        assertTrue(BatteryMonitor.computeOverheating(42.1f, wasOverheating = true))
+        assertFalse(BatteryMonitor.computeOverheating(42.0f, wasOverheating = true))
+
+        // Bogus / non-finite sensor values never lock the app into thermal safe mode
+        assertFalse(BatteryMonitor.computeOverheating(Float.NaN, wasOverheating = false))
+        assertFalse(BatteryMonitor.computeOverheating(412.0f, wasOverheating = false))
     }
 }

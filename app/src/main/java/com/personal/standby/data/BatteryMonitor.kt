@@ -31,6 +31,25 @@ data class BatteryTelemetry(
 
 class BatteryMonitor(private val context: Context) {
 
+    companion object {
+        const val OVERHEAT_TRIGGER_C = 45.0f
+        const val OVERHEAT_CLEAR_C = 42.0f
+
+        /**
+         * Pure JVM thermal-safety classifier with hysteresis so normal 40–42 °C charging
+         * (common on fast-charging phones and warm climates) does not silently throttle
+         * clocks to 1 Hz, dim brightness, or disable ambient glow.
+         */
+        fun computeOverheating(tempC: Float, wasOverheating: Boolean): Boolean {
+            if (!tempC.isFinite() || tempC < -20f || tempC > 100f) return false
+            return if (wasOverheating) {
+                tempC > OVERHEAT_CLEAR_C
+            } else {
+                tempC >= OVERHEAT_TRIGGER_C
+            }
+        }
+    }
+
     private val batteryManager =
         context.getSystemService(Context.BATTERY_SERVICE) as BatteryManager
 
@@ -58,9 +77,11 @@ class BatteryMonitor(private val context: Context) {
         val currentMa = if (abs(rawCurrent) > 10_000) rawCurrent / 1000f else rawCurrent.toFloat()
         val watts = (abs(currentMa) / 1000f) * voltageV
 
-        val timeToFull = runCatching {
+        val timeToFull = try {
             batteryManager.computeChargeTimeRemaining()
-        }.getOrDefault(-1L)
+        } catch (_: Exception) {
+            -1L
+        }
 
         val label = when {
             (plugged and BatteryManager.BATTERY_PLUGGED_WIRELESS) != 0 -> "Wireless"
@@ -86,7 +107,7 @@ class BatteryMonitor(private val context: Context) {
             currentMa = abs(currentMa),
             tempC = tempC,
             timeToFullMillis = timeToFull,
-            isOverheating = tempC > 40.0f,
+            isOverheating = computeOverheating(tempC, _telemetry.value.isOverheating),
             sessionHistory = history.toList()
         )
         _telemetry.value = snapshot

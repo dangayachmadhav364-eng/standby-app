@@ -17,7 +17,8 @@ data class MediaNotificationSnapshot(
     val largeIcon: Bitmap?,
     val prevIntent: PendingIntent? = null,
     val playPauseIntent: PendingIntent? = null,
-    val nextIntent: PendingIntent? = null
+    val nextIntent: PendingIntent? = null,
+    val isPlayingHint: Boolean? = null
 )
 
 /**

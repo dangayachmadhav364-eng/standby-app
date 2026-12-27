@@ -472,7 +472,11 @@ fun StandByRootScreen(
                         activeOverlay = ActiveOverlay.STOPWATCH
                     }
                     PillAction(
-                        String.format(Locale.US, "%.0fW · %d%%", telemetry.watts, telemetry.percent),
+                        if (telemetry.isOverheating) {
+                            String.format(Locale.US, "%.0fW · %d%% · %.0f°C", telemetry.watts, telemetry.percent, telemetry.tempC)
+                        } else {
+                            String.format(Locale.US, "%.0fW · %d%%", telemetry.watts, telemetry.percent)
+                        },
                         if (telemetry.isOverheating) LumeColors.DangerRed else LumeColors.TextSecondary,
                         enabled = hudVisible
                     ) {

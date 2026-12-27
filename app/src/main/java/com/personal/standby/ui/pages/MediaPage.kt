@@ -31,6 +31,7 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -82,6 +83,7 @@ fun MediaPage(
     val onAccent = LumeColors.onAccentColor(accentColor)
     val reducedGlass = nightModeActive || isOverheating
     var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
+    var isSeeking by remember { mutableStateOf(false) }
     var sleepRemainingMs by remember { mutableLongStateOf(SleepTimerManager.remainingMillis()) }
     LaunchedEffect(SleepTimerManager.endEpochMs) {
         sleepRemainingMs = SleepTimerManager.remainingMillis()
@@ -114,7 +116,8 @@ fun MediaPage(
         label = "albumGlow"
     )
 
-    LaunchedEffect(nowPlaying) {
+    LaunchedEffect(nowPlaying, isSeeking) {
+        if (isSeeking) return@LaunchedEffect
         if (!nowPlaying.isPlaying) {
             livePosMs = nowPlaying.positionMs
         } else {
@@ -338,9 +341,12 @@ fun MediaPage(
                 Slider(
                     value = (livePosMs.toFloat() / dur.toFloat()).coerceIn(0f, 1f),
                     onValueChange = { frac ->
-                        val target = (frac * dur).toLong()
-                        livePosMs = target
-                        mediaBridge.seekTo(target)
+                        isSeeking = true
+                        livePosMs = (frac * dur).toLong()
+                    },
+                    onValueChangeFinished = {
+                        mediaBridge.seekTo(livePosMs)
+                        isSeeking = false
                     },
                     colors = SliderDefaults.colors(
                         thumbColor = accentColor,

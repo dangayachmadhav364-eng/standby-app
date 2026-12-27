@@ -36,6 +36,26 @@ import java.util.Locale
  */
 class StandByNotificationListenerService : NotificationListenerService() {
 
+    companion object {
+        /**
+         * Pure JVM helper to resolve valid MediaStyle compact action indices
+         * (usually [prev, play/pause, next]) when notification action labels don't match.
+         */
+        fun resolveCompactActionIndices(compactIndices: IntArray?, actionCount: Int): List<Int> {
+            if (actionCount <= 0) return emptyList()
+            val valid = compactIndices
+                ?.filter { it in 0 until actionCount }
+                ?.distinct()
+                .orEmpty()
+            if (valid.isNotEmpty()) return valid
+            return when {
+                actionCount >= 3 -> listOf(0, 1, 2)
+                actionCount == 1 -> listOf(0)
+                else -> emptyList()
+            }
+        }
+    }
+
     private val serviceScope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private var receiverRegistered = false
 
@@ -211,6 +231,7 @@ class StandByNotificationListenerService : NotificationListenerService() {
             var prevIntent: PendingIntent? = null
             var playPauseIntent: PendingIntent? = null
             var nextIntent: PendingIntent? = null
+            var isPlayingHint: Boolean? = null
             val actions = notif.actions.orEmpty()
             for (action in actions) {
                 val label = action.title?.toString()?.lowercase(Locale.ROOT).orEmpty()
@@ -220,17 +241,29 @@ class StandByNotificationListenerService : NotificationListenerService() {
                         prevIntent = pi
                     nextIntent == null && (label.contains("next") || label.contains("skip") || label.contains("forward")) ->
                         nextIntent = pi
-                    playPauseIntent == null && (label.contains("play") || label.contains("pause") || label.contains("resume")) ->
+                    playPauseIntent == null && (label.contains("pause")) -> {
                         playPauseIntent = pi
+                        isPlayingHint = true
+                    }
+                    playPauseIntent == null && (label.contains("play") || label.contains("resume")) -> {
+                        playPauseIntent = pi
+                        isPlayingHint = false
+                    }
                 }
             }
-            // Standard 3-button compact transport fallback (prev, play/pause, next)
-            if (prevIntent == null && playPauseIntent == null && nextIntent == null && actions.size >= 3) {
-                prevIntent = actions[0].actionIntent
-                playPauseIntent = actions[1].actionIntent
-                nextIntent = actions[2].actionIntent
-            } else if (playPauseIntent == null && actions.size == 1) {
-                playPauseIntent = actions[0].actionIntent
+            // Prefer MediaStyle's EXTRA_COMPACT_ACTIONS indices when icon-only/localized labels don't match
+            if (prevIntent == null && playPauseIntent == null && nextIntent == null && actions.isNotEmpty()) {
+                val compact = resolveCompactActionIndices(
+                    extras.getIntArray(Notification.EXTRA_COMPACT_ACTIONS),
+                    actions.size
+                )
+                if (compact.size >= 3) {
+                    prevIntent = actions[compact[0]].actionIntent
+                    playPauseIntent = actions[compact[1]].actionIntent
+                    nextIntent = actions[compact[2]].actionIntent
+                } else if (compact.size == 1) {
+                    playPauseIntent = actions[compact[0]].actionIntent
+                }
             }
 
             MediaNotificationSnapshot(
@@ -240,7 +273,8 @@ class StandByNotificationListenerService : NotificationListenerService() {
                 largeIcon = largeIcon,
                 prevIntent = prevIntent,
                 playPauseIntent = playPauseIntent,
-                nextIntent = nextIntent
+                nextIntent = nextIntent,
+                isPlayingHint = isPlayingHint
             )
         } catch (_: Exception) {
             null
