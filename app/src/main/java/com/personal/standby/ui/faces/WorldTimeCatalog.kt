@@ -8,7 +8,9 @@ import kotlin.math.abs
 data class WorldCity(
     val code: String,
     val name: String,
-    val timeZoneId: String
+    val timeZoneId: String,
+    val lat: Double = 0.0,
+    val lon: Double = 0.0
 )
 
 object WorldTimeCatalog {
@@ -16,18 +18,18 @@ object WorldTimeCatalog {
     const val DEFAULT_CSV = "DEL,LON,NYC,TYO"
 
     val ALL_CITIES: List<WorldCity> = listOf(
-        WorldCity("DEL", "New Delhi", "Asia/Kolkata"),
-        WorldCity("LON", "London", "Europe/London"),
-        WorldCity("NYC", "New York", "America/New_York"),
-        WorldCity("TYO", "Tokyo", "Asia/Tokyo"),
-        WorldCity("DXB", "Dubai", "Asia/Dubai"),
-        WorldCity("SIN", "Singapore", "Asia/Singapore"),
-        WorldCity("PAR", "Paris", "Europe/Paris"),
-        WorldCity("ZRH", "Zurich", "Europe/Zurich"),
-        WorldCity("HKG", "Hong Kong", "Asia/Hong_Kong"),
-        WorldCity("SYD", "Sydney", "Australia/Sydney"),
-        WorldCity("SFO", "San Francisco", "America/Los_Angeles"),
-        WorldCity("LAX", "Los Angeles", "America/Los_Angeles")
+        WorldCity("DEL", "New Delhi", "Asia/Kolkata", 28.6139, 77.2090),
+        WorldCity("LON", "London", "Europe/London", 51.5074, -0.1278),
+        WorldCity("NYC", "New York", "America/New_York", 40.7128, -74.0060),
+        WorldCity("TYO", "Tokyo", "Asia/Tokyo", 35.6762, 139.6503),
+        WorldCity("DXB", "Dubai", "Asia/Dubai", 25.2048, 55.2708),
+        WorldCity("SIN", "Singapore", "Asia/Singapore", 1.3521, 103.8198),
+        WorldCity("PAR", "Paris", "Europe/Paris", 48.8566, 2.3522),
+        WorldCity("ZRH", "Zurich", "Europe/Zurich", 47.3769, 8.5417),
+        WorldCity("HKG", "Hong Kong", "Asia/Hong_Kong", 22.3193, 114.1694),
+        WorldCity("SYD", "Sydney", "Australia/Sydney", -33.8688, 151.2093),
+        WorldCity("SFO", "San Francisco", "America/Los_Angeles", 37.7749, -122.4194),
+        WorldCity("LAX", "Los Angeles", "America/Los_Angeles", 34.0522, -118.2437)
     )
 
     private val byCode = ALL_CITIES.associateBy { it.code }

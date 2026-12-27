@@ -150,14 +150,70 @@ class StandByNotificationListenerService : NotificationListenerService() {
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
+        if (sbn == null) return
         if (isMediaNotification(sbn)) {
             MediaNotificationBridge.notifyMediaNotificationUpdated()
+            return
         }
+        publishGlanceableNotification(sbn)
     }
 
     override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (sbn == null) return
         if (isMediaNotification(sbn)) {
             MediaNotificationBridge.notifyMediaNotificationUpdated()
+        } else {
+            NotificationAlertBus.dismiss(sbn.key)
+        }
+    }
+
+    private fun publishGlanceableNotification(sbn: StatusBarNotification) {
+        try {
+            val notif = sbn.notification ?: return
+            val extras = notif.extras
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
+            val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
+            val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            val shouldShow = NotificationAlertBus.shouldShowBanner(
+                packageName = sbn.packageName.orEmpty(),
+                ownPackageName = packageName,
+                isOngoing = sbn.isOngoing,
+                isGroupSummary = isGroupSummary,
+                isMediaNotification = false,
+                importanceOrPriority = notif.priority,
+                hasDisplayText = title.isNotEmpty() || text.isNotEmpty(),
+                minImportanceThreshold = Notification.PRIORITY_DEFAULT
+            )
+            if (!shouldShow) return
+
+            val appName = try {
+                val appInfo = packageManager.getApplicationInfo(sbn.packageName, 0)
+                packageManager.getApplicationLabel(appInfo).toString().ifBlank { sbn.packageName }
+            } catch (_: Exception) {
+                sbn.packageName
+            }
+            val iconBmp = try {
+                notif.getLargeIcon()?.loadDrawable(applicationContext)?.let {
+                    MediaNotificationBridge.drawableToBitmap(it)
+                } ?: packageManager.getApplicationIcon(sbn.packageName).let {
+                    MediaNotificationBridge.drawableToBitmap(it)
+                }
+            } catch (_: Exception) {
+                null
+            }
+            NotificationAlertBus.post(
+                GlanceableNotification(
+                    key = sbn.key,
+                    packageName = sbn.packageName,
+                    appName = appName,
+                    title = title,
+                    text = text,
+                    icon = iconBmp,
+                    postedAtMillis = System.currentTimeMillis()
+                )
+            )
+        } catch (_: Exception) {
+            // Ignore malformed notifications
         }
     }
 
@@ -319,6 +375,7 @@ class StandByNotificationListenerService : NotificationListenerService() {
         MediaNotificationBridge.setLargeIconProvider(null)
         MediaNotificationBridge.setMediaTokensProvider(null)
         MediaNotificationBridge.setFallbackSnapshotProvider(null)
+        NotificationAlertBus.clear()
         if (receiverRegistered) {
             try {
                 unregisterReceiver(powerReceiver)

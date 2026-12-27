@@ -21,9 +21,16 @@ enum class ClockFaceId(val displayName: String, val isAnalog: Boolean) {
     CHRONOGRAPH("Chronograph", true),
     RAILWAY("Railway", true),
     WORLD_TIME("World Time", true),
+    WORLD_MAP("World Map", false),
     LARGE_DIGITAL("Large Digital", false),
     FLIP_CLOCK("Flip Clock", false),
     SOLAR_DIGITAL("Solar", false)
+}
+
+enum class DisplaySleepMode(val displayName: String) {
+    NEVER("Never"),
+    AFTER_20S("20s"),
+    AUTO_DARK("Auto")
 }
 
 enum class BeatMode(val displayName: String) {
@@ -70,6 +77,9 @@ data class StandBySettings(
     val photoTreeUri: String = "",
     val nightModeEnabled: Boolean = true,
     val nightModeLuxThreshold: Float = 5f,
+    val displaySleepMode: DisplaySleepMode = DisplaySleepMode.NEVER,
+    val standByNotificationsEnabled: Boolean = true,
+    val notificationTapToReveal: Boolean = true,
     val weatherLat: Double = 26.9124,
     val weatherLon: Double = 75.7873,
     val weatherCityLabel: String = "Local",
@@ -104,6 +114,9 @@ class StandByPreferences(private val context: Context) {
         val PHOTO_TREE_URI = stringPreferencesKey("photo_tree_uri")
         val NIGHT_MODE_ENABLED = booleanPreferencesKey("night_mode_enabled")
         val NIGHT_MODE_LUX = floatPreferencesKey("night_mode_lux")
+        val DISPLAY_SLEEP_MODE = stringPreferencesKey("display_sleep_mode")
+        val STANDBY_NOTIFICATIONS = booleanPreferencesKey("standby_notifications_enabled")
+        val NOTIFICATION_TAP_TO_REVEAL = booleanPreferencesKey("notification_tap_to_reveal")
         val WEATHER_LAT = doublePreferencesKey("weather_lat")
         val WEATHER_LON = doublePreferencesKey("weather_lon")
         val WEATHER_CITY = stringPreferencesKey("weather_city")
@@ -120,17 +133,17 @@ class StandByPreferences(private val context: Context) {
             chargingPromptEnabled = prefs[Keys.CHARGING_PROMPT] ?: true,
             autoLaunchWhenLocked = prefs[Keys.AUTO_LAUNCH_WHEN_LOCKED] ?: true,
             selectedFace = prefs[Keys.SELECTED_FACE]?.let {
-                runCatching { ClockFaceId.valueOf(it) }.getOrNull()
+                try { ClockFaceId.valueOf(it) } catch (_: Exception) { null }
             } ?: ClockFaceId.CHRONOGRAPH,
             beatMode = prefs[Keys.BEAT_MODE]?.let {
-                runCatching { BeatMode.valueOf(it) }.getOrNull()
+                try { BeatMode.valueOf(it) } catch (_: Exception) { null }
             } ?: BeatMode.CONTINUOUS,
             accentColorArgb = prefs[Keys.ACCENT_COLOR] ?: 0xFFFF5500L,
             defaultPage = (prefs[Keys.DEFAULT_PAGE] ?: 0).coerceIn(0, 3),
             burnInProtectionEnabled = prefs[Keys.BURN_IN_PROTECTION] ?: true,
             lockScreenPrivacyEnabled = prefs[Keys.LOCK_SCREEN_PRIVACY] ?: true,
             timeFormatMode = prefs[Keys.TIME_FORMAT_MODE]?.let {
-                runCatching { TimeFormatMode.valueOf(it) }.getOrNull()
+                try { TimeFormatMode.valueOf(it) } catch (_: Exception) { null }
             } ?: TimeFormatMode.SYSTEM,
             autoFadeHudEnabled = prefs[Keys.AUTO_FADE_HUD] ?: true,
             forceLandscapeDreamEnabled = prefs[Keys.FORCE_LANDSCAPE_DREAM] ?: true,
@@ -139,14 +152,19 @@ class StandByPreferences(private val context: Context) {
             worldTimeCitiesCsv = prefs[Keys.WORLD_TIME_CITIES] ?: "DEL,LON,NYC,TYO",
             useFahrenheit = prefs[Keys.USE_FAHRENHEIT] ?: false,
             leftWidget = prefs[Keys.LEFT_WIDGET]?.let {
-                runCatching { WidgetType.valueOf(it) }.getOrNull()
+                try { WidgetType.valueOf(it) } catch (_: Exception) { null }
             } ?: WidgetType.CLOCK,
             rightWidget = prefs[Keys.RIGHT_WIDGET]?.let {
-                runCatching { WidgetType.valueOf(it) }.getOrNull()
+                try { WidgetType.valueOf(it) } catch (_: Exception) { null }
             } ?: WidgetType.MEDIA,
             photoTreeUri = prefs[Keys.PHOTO_TREE_URI] ?: "",
             nightModeEnabled = prefs[Keys.NIGHT_MODE_ENABLED] ?: true,
             nightModeLuxThreshold = prefs[Keys.NIGHT_MODE_LUX] ?: 5f,
+            displaySleepMode = prefs[Keys.DISPLAY_SLEEP_MODE]?.let {
+                try { DisplaySleepMode.valueOf(it) } catch (_: Exception) { null }
+            } ?: DisplaySleepMode.NEVER,
+            standByNotificationsEnabled = prefs[Keys.STANDBY_NOTIFICATIONS] ?: true,
+            notificationTapToReveal = prefs[Keys.NOTIFICATION_TAP_TO_REVEAL] ?: true,
             weatherLat = prefs[Keys.WEATHER_LAT] ?: 26.9124,
             weatherLon = prefs[Keys.WEATHER_LON] ?: 75.7873,
             weatherCityLabel = prefs[Keys.WEATHER_CITY] ?: "Local",
@@ -245,6 +263,18 @@ class StandByPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.NIGHT_MODE_LUX] = lux }
     }
 
+    suspend fun setDisplaySleepMode(mode: DisplaySleepMode) {
+        context.dataStore.edit { it[Keys.DISPLAY_SLEEP_MODE] = mode.name }
+    }
+
+    suspend fun setStandByNotificationsEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.STANDBY_NOTIFICATIONS] = enabled }
+    }
+
+    suspend fun setNotificationTapToReveal(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.NOTIFICATION_TAP_TO_REVEAL] = enabled }
+    }
+
     suspend fun setWeatherLocation(lat: Double, lon: Double, label: String) {
         context.dataStore.edit {
             it[Keys.WEATHER_LAT] = lat
@@ -292,6 +322,9 @@ class StandByPreferences(private val context: Context) {
             prefs[Keys.PHOTO_TREE_URI] = snapshot.photoTreeUri
             prefs[Keys.NIGHT_MODE_ENABLED] = snapshot.nightModeEnabled
             prefs[Keys.NIGHT_MODE_LUX] = snapshot.nightModeLuxThreshold.coerceIn(0f, 500f)
+            prefs[Keys.DISPLAY_SLEEP_MODE] = snapshot.displaySleepMode.name
+            prefs[Keys.STANDBY_NOTIFICATIONS] = snapshot.standByNotificationsEnabled
+            prefs[Keys.NOTIFICATION_TAP_TO_REVEAL] = snapshot.notificationTapToReveal
             prefs[Keys.WEATHER_LAT] = snapshot.weatherLat.coerceIn(-90.0, 90.0)
             prefs[Keys.WEATHER_LON] = snapshot.weatherLon.coerceIn(-180.0, 180.0)
             prefs[Keys.WEATHER_CITY] = snapshot.weatherCityLabel

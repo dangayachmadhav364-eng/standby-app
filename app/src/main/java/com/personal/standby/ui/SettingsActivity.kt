@@ -83,6 +83,7 @@ import com.personal.standby.prefs.BeatMode
 import java.io.File
 import java.util.Locale
 import com.personal.standby.prefs.ClockFaceId
+import com.personal.standby.prefs.DisplaySleepMode
 import com.personal.standby.prefs.SettingsBackupCodec
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
@@ -892,6 +893,24 @@ private fun LumeSettingsScreen(
                             inactiveTrackColor = LumeColors.SwitchUncheckedTrack
                         )
                     )
+                }
+            }
+
+            HorizontalDivider(color = LumeColors.Divider, modifier = Modifier.padding(vertical = LumeSpace.Xs))
+            SectionLabel("Display Sleep (Nudge or Tap to Wake)")
+            LumeSegmentedTabs(
+                labels = DisplaySleepMode.entries.map { it.displayName },
+                selectedIndex = settings.displaySleepMode.ordinal,
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setDisplaySleepMode(DisplaySleepMode.entries[idx]) } },
+                modifier = Modifier.fillMaxWidth()
+            )
+            OledToggleRow("Glanceable Notification Takeover", settings.standByNotificationsEnabled, accent) {
+                scope.launch { prefs.setStandByNotificationsEnabled(it) }
+            }
+            if (settings.standByNotificationsEnabled) {
+                OledToggleRow("Preview Notification on Tap Only", settings.notificationTapToReveal, accent) {
+                    scope.launch { prefs.setNotificationTapToReveal(it) }
                 }
             }
         }

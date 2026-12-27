@@ -2,6 +2,9 @@ package com.personal.standby.ui
 
 import android.content.Context
 import android.content.Intent
+import android.graphics.ColorMatrix
+import android.graphics.ColorMatrixColorFilter
+import android.graphics.RenderEffect
 import android.text.format.DateFormat
 import androidx.compose.animation.AnimatedVisibility
 import androidx.compose.animation.animateColorAsState
@@ -42,6 +45,7 @@ import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.derivedStateOf
@@ -56,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.graphics.lerp
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
@@ -69,28 +74,35 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.standby.alarm.AlarmJsonCodec
 import com.personal.standby.alarm.AlarmReceiver
 import com.personal.standby.alarm.AlarmScheduler
 import com.personal.standby.alarm.AlarmStateBus
 import com.personal.standby.data.BatteryTelemetry
 import com.personal.standby.data.CalendarEventItem
 import com.personal.standby.data.CalendarRepository
+import com.personal.standby.data.DisplaySleepPolicy
+import com.personal.standby.data.MotionWakeMonitor
 import com.personal.standby.data.WeatherRepository
 import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
+import com.personal.standby.media.NotificationAlertBus
 import com.personal.standby.media.NowPlayingState
 import com.personal.standby.media.SleepTimerManager
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
+import com.personal.standby.prefs.DisplaySleepMode
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.WidgetType
 import com.personal.standby.security.PrivacyRedactor
 import com.personal.standby.ui.components.AlarmsTimersOverlay
 import com.personal.standby.ui.components.ChargingPanelOverlay
+import com.personal.standby.ui.components.LiveActivityPill
 import com.personal.standby.ui.components.LumePrimaryPillButton
 import com.personal.standby.ui.components.LumeSecondaryPillButton
 import com.personal.standby.ui.components.LumeSegmentedTabs
+import com.personal.standby.ui.components.NotificationBannerOverlay
 import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.components.TuneIcon
 import com.personal.standby.ui.faces.ChronoStateHolder
@@ -174,12 +186,88 @@ fun StandByRootScreen(
     var lastRingingAlert by remember { mutableStateOf(ringingAlert) }
     val displayRingingAlert = ringingAlert ?: lastRingingAlert
 
+    val rawNotifAlert by NotificationAlertBus.active.collectAsState()
+    val notifAlert = if (settings.standByNotificationsEnabled && ringingAlert == null) rawNotifAlert else null
+
+    // Hardware-grade monochrome red Night Mode RenderEffect (zero green/blue subpixels lit on OLED)
+    val nightModeRenderEffect = remember {
+        val redScale = 0.92f
+        val matrix = ColorMatrix(
+            floatArrayOf(
+                0.2126f * redScale, 0.7152f * redScale, 0.0722f * redScale, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 0f, 0f,
+                0f, 0f, 0f, 1f, 0f
+            )
+        )
+        RenderEffect.createColorFilterEffect(ColorMatrixColorFilter(matrix)).asComposeRenderEffect()
+    }
+
+    // Active running timer countdown for the top-center Live Activity pill
+    val runningTimers = remember(settings.timersJson) {
+        AlarmJsonCodec.decodeTimers(settings.timersJson).filter { it.isRunning && it.endEpochMillis > 0L }
+    }
+    var activeTimerRemainingMs by remember { mutableStateOf<Long?>(null) }
+    LaunchedEffect(runningTimers) {
+        if (runningTimers.isEmpty()) {
+            activeTimerRemainingMs = null
+            return@LaunchedEffect
+        }
+        while (true) {
+            val now = System.currentTimeMillis()
+            val soonest = runningTimers.minOfOrNull { it.endEpochMillis - now }
+            if (soonest == null || soonest <= 0L) {
+                activeTimerRemainingMs = null
+                break
+            }
+            activeTimerRemainingMs = soonest
+            delay(1_000L)
+        }
+    }
+
     androidx.compose.runtime.SideEffect {
         if (activeOverlay != ActiveOverlay.NONE && lastOverlay != activeOverlay) {
             lastOverlay = activeOverlay
         }
         if (ringingAlert != null && lastRingingAlert != ringingAlert) {
             lastRingingAlert = ringingAlert
+        }
+    }
+
+    // Display Sleep (*Never*, *20s*, *Auto in Dark*) + Nudge/Tap-to-Wake
+    var wakeSeq by remember { mutableIntStateOf(0) }
+    var isDisplayAsleep by remember { mutableStateOf(false) }
+    LaunchedEffect(
+        settings.displaySleepMode,
+        nightModeActive,
+        wakeSeq,
+        activeOverlay,
+        ringingAlert,
+        notifAlert,
+        horizontalPagerState.currentPage,
+        verticalFacePagerState.currentPage
+    ) {
+        isDisplayAsleep = false
+        if (settings.displaySleepMode == DisplaySleepMode.NEVER) return@LaunchedEffect
+        delay(DisplaySleepPolicy.SLEEP_IDLE_MS)
+        isDisplayAsleep = DisplaySleepPolicy.shouldSleep(
+            mode = settings.displaySleepMode,
+            nightModeActive = nightModeActive,
+            hasActiveOverlay = activeOverlay != ActiveOverlay.NONE,
+            hasRingingAlert = ringingAlert != null,
+            hasNotificationBanner = notifAlert != null,
+            idleDurationMs = DisplaySleepPolicy.SLEEP_IDLE_MS
+        )
+    }
+
+    if (isDisplayAsleep) {
+        DisposableEffect(context) {
+            val monitor = MotionWakeMonitor(context) {
+                isDisplayAsleep = false
+                wakeSeq++
+            }
+            monitor.start()
+            onDispose { monitor.stop() }
         }
     }
 
@@ -290,9 +378,13 @@ fun StandByRootScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(Color.Black)
+            .graphicsLayer {
+                renderEffect = if (nightModeActive) nightModeRenderEffect else null
+            }
             .pointerInput(settings.autoFadeHudEnabled) {
                 detectTapGestures(
                     onTap = {
+                        wakeSeq++
                         if (settings.autoFadeHudEnabled) {
                             hudVisible = true
                             hudInteractionSeq++
@@ -300,6 +392,7 @@ fun StandByRootScreen(
                     },
                     onDoubleTap = { onExit() },
                     onLongPress = {
+                        wakeSeq++
                         hudVisible = true
                         hudInteractionSeq++
                         activeOverlay = ActiveOverlay.FACE_PICKER
@@ -347,6 +440,9 @@ fun StandByRootScreen(
                                 isOverheating = telemetry.isOverheating,
                                 nextAlarmLabel = nextAlarmLabel,
                                 worldTimeCitiesCsv = settings.worldTimeCitiesCsv,
+                                homeLat = settings.weatherLat,
+                                homeLon = settings.weatherLon,
+                                homeCityLabel = settings.weatherCityLabel,
                                 onCycleWorldCity = { idx ->
                                     val updated = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
                                     scope.launch { prefs.setWorldTimeCitiesCsv(updated) }
@@ -708,12 +804,62 @@ fun StandByRootScreen(
             }
         }
 
-        // Night Mode red tint veil driven by ambient light sensor
-        if (nightModeActive) {
+        // Floating top-center iPhone StandBy-style Live Activity pill (timer countdown or Now Playing waveform)
+        if (activeOverlay == ActiveOverlay.NONE && ringingAlert == null && notifAlert == null) {
+            LiveActivityPill(
+                timerRemainingMs = activeTimerRemainingMs,
+                isMediaPlaying = nowPlaying.isPlaying && horizontalPagerState.currentPage != 2,
+                mediaTitle = nowPlaying.title,
+                accentColor = accentColor,
+                nightModeActive = nightModeActive,
+                isOverheating = telemetry.isOverheating,
+                onTapTimer = {
+                    wakeSeq++
+                    hudInteractionSeq++
+                    activeOverlay = ActiveOverlay.ALARMS
+                },
+                onTapMedia = {
+                    wakeSeq++
+                    hudInteractionSeq++
+                    scope.launch { horizontalPagerState.animateScrollToPage(2) }
+                },
+                modifier = Modifier
+                    .align(Alignment.TopCenter)
+                    .displayCutoutPadding()
+                    .offset { if (settings.burnInProtectionEnabled) shiftOffsets[shiftIndex] else IntOffset.Zero }
+                    .padding(top = 12.dp)
+            )
+        }
+
+        // Glanceable full-screen notification takeover with tap-to-reveal privacy
+        NotificationBannerOverlay(
+            alert = notifAlert,
+            accentColor = accentColor,
+            tapToReveal = settings.notificationTapToReveal,
+            nightModeActive = nightModeActive,
+            onDismiss = {
+                wakeSeq++
+                NotificationAlertBus.dismiss(notifAlert?.key)
+            }
+        )
+
+        // Pure OLED #000000 Display Sleep curtain (wakes on tap or MotionWakeMonitor nudge)
+        AnimatedVisibility(
+            visible = isDisplayAsleep,
+            enter = fadeIn(tween(durationMillis = 420)),
+            exit = fadeOut(tween(durationMillis = 220))
+        ) {
+            val wakeInteraction = remember { MutableInteractionSource() }
             Box(
                 modifier = Modifier
                     .fillMaxSize()
-                    .background(Color(0x558B0000))
+                    .background(Color.Black)
+                    .clickable(interactionSource = wakeInteraction, indication = null) {
+                        isDisplayAsleep = false
+                        wakeSeq++
+                        hudVisible = true
+                        hudInteractionSeq++
+                    }
             )
         }
     }

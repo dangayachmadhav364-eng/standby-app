@@ -46,6 +46,9 @@ object SettingsBackupCodec {
                 StandBySettings().nightModeLuxThreshold.toDouble()
             }
             put("nightModeLuxThreshold", lux)
+            put("displaySleepMode", settings.displaySleepMode.name)
+            put("standByNotificationsEnabled", settings.standByNotificationsEnabled)
+            put("notificationTapToReveal", settings.notificationTapToReveal)
             put("weatherLat", if (settings.weatherLat.isFinite()) settings.weatherLat.coerceIn(-90.0, 90.0) else StandBySettings().weatherLat)
             put("weatherLon", if (settings.weatherLon.isFinite()) settings.weatherLon.coerceIn(-180.0, 180.0) else StandBySettings().weatherLon)
             put("weatherCityLabel", settings.weatherCityLabel)
@@ -106,6 +109,9 @@ object SettingsBackupCodec {
             nightModeEnabled = root.optSafeBoolean("nightModeEnabled", defaults.nightModeEnabled),
             nightModeLuxThreshold = root.optSafeDouble("nightModeLuxThreshold", defaults.nightModeLuxThreshold.toDouble())
                 .let { if (it.isFinite()) it.toFloat().coerceIn(0f, 500f) else defaults.nightModeLuxThreshold },
+            displaySleepMode = parseEnum(root.optSafeStringOrNull("displaySleepMode"), defaults.displaySleepMode),
+            standByNotificationsEnabled = root.optSafeBoolean("standByNotificationsEnabled", defaults.standByNotificationsEnabled),
+            notificationTapToReveal = root.optSafeBoolean("notificationTapToReveal", defaults.notificationTapToReveal),
             weatherLat = root.optSafeDouble("weatherLat", defaults.weatherLat)
                 .let { if (it.isFinite()) it.coerceIn(-90.0, 90.0) else defaults.weatherLat },
             weatherLon = root.optSafeDouble("weatherLon", defaults.weatherLon)

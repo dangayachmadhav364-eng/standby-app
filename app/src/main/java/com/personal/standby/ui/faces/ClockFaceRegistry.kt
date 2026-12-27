@@ -100,6 +100,9 @@ fun StandByClockFaceHost(
     isOverheating: Boolean,
     nextAlarmLabel: String?,
     worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
+    homeLat: Double = 26.9124,
+    homeLon: Double = 75.7873,
+    homeCityLabel: String = "Local",
     onCycleWorldCity: ((Int) -> Unit)? = null,
     compact: Boolean = false,
     modifier: Modifier = Modifier
@@ -147,6 +150,18 @@ fun StandByClockFaceHost(
             compact = compact,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
+            modifier = modifier
+        )
+        ClockFaceId.WORLD_MAP -> WorldMapClockFace(
+            accentColor = accentColor,
+            use24Hour = use24Hour,
+            minuteEpoch = minuteEpoch,
+            homeLat = homeLat,
+            homeLon = homeLon,
+            homeCityLabel = homeCityLabel,
+            worldTimeCitiesCsv = worldTimeCitiesCsv,
+            onCycleCity = onCycleWorldCity,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.LARGE_DIGITAL -> LargeDigitalFace(
