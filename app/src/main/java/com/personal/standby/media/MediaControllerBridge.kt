@@ -1,5 +1,6 @@
 package com.personal.standby.media
 
+import android.app.PendingIntent
 import android.content.ComponentName
 import android.content.Context
 import android.graphics.Bitmap
@@ -7,6 +8,7 @@ import android.graphics.ImageDecoder
 import android.media.AudioManager
 import android.media.MediaMetadata
 import android.media.session.MediaController
+import android.media.session.MediaSession
 import android.media.session.MediaSessionManager
 import android.media.session.PlaybackState
 import android.net.Uri
@@ -16,11 +18,11 @@ import android.os.SystemClock
 import android.provider.Settings
 import android.service.notification.NotificationListenerService
 import android.view.KeyEvent
+import com.personal.standby.security.MediaUriKind
+import com.personal.standby.security.SafeNetworkGuard
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
-import com.personal.standby.security.MediaUriKind
-import com.personal.standby.security.SafeNetworkGuard
 import java.util.concurrent.Executors
 
 data class NowPlayingState(
@@ -37,7 +39,37 @@ data class NowPlayingState(
     val lastPositionUpdateElapsedMs: Long = 0L
 )
 
+/**
+ * Pure JVM ranking descriptor used by [MediaControllerBridge.pickBestSessionIndex].
+ */
+data class SessionCandidate(
+    val isPlayingOrBuffering: Boolean,
+    val hasTitle: Boolean,
+    val hasActions: Boolean
+)
+
 class MediaControllerBridge(private val context: Context) {
+
+    companion object {
+        /**
+         * Ranks active media sessions so an actively playing track always wins,
+         * and a paused track with real metadata beats a dead/empty session with stale actions.
+         */
+        fun pickBestSessionIndex(candidates: List<SessionCandidate>): Int {
+            if (candidates.isEmpty()) return -1
+            return candidates.indices.maxByOrNull { idx ->
+                val c = candidates[idx]
+                when {
+                    c.isPlayingOrBuffering && c.hasTitle -> 50
+                    c.isPlayingOrBuffering -> 40
+                    c.hasTitle && c.hasActions -> 30
+                    c.hasTitle -> 20
+                    c.hasActions -> 10
+                    else -> 0
+                }
+            } ?: -1
+        }
+    }
 
     private val appContext = context.applicationContext
     private val mainHandler = Handler(Looper.getMainLooper())
@@ -51,7 +83,9 @@ class MediaControllerBridge(private val context: Context) {
     val state: StateFlow<NowPlayingState> = _state.asStateFlow()
 
     private var activeController: MediaController? = null
+    private var lastFallbackSnapshot: MediaNotificationSnapshot? = null
     private var started = false
+    private var sessionListenerRegistered = false
 
     @Volatile private var lastLoadedUri: String? = null
     @Volatile private var lastLoadedUriBitmap: Bitmap? = null
@@ -66,7 +100,7 @@ class MediaControllerBridge(private val context: Context) {
 
     private val sessionsListener =
         MediaSessionManager.OnActiveSessionsChangedListener { controllers ->
-            bindBestController(controllers.orEmpty())
+            bindBestController(mergeWithNotificationTokens(controllers.orEmpty()))
         }
 
     fun isNotificationAccessGranted(): Boolean {
@@ -74,8 +108,11 @@ class MediaControllerBridge(private val context: Context) {
             appContext.contentResolver,
             "enabled_notification_listeners"
         ) ?: return false
-        return enabled.contains(listenerComponent.flattenToString()) ||
-            enabled.contains(appContext.packageName)
+        return MediaNotificationBridge.matchesListenerComponent(
+            enabledSetting = enabled,
+            fullComponent = listenerComponent.flattenToString(),
+            shortComponent = listenerComponent.flattenToShortString()
+        )
     }
 
     fun requestListenerRebindIfPermitted() {
@@ -94,18 +131,29 @@ class MediaControllerBridge(private val context: Context) {
         MediaNotificationBridge.setMediaUpdateCallback {
             mainHandler.post { refreshSessions() }
         }
-        if (started) {
+        if (!MediaNotificationBridge.isListenerConnected) {
+            requestListenerRebindIfPermitted()
+        }
+        if (started && sessionListenerRegistered) {
             refreshSessions()
             return
         }
+        started = true
         try {
-            sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, mainHandler)
-            val controllers = sessionManager.getActiveSessions(listenerComponent)
-            bindBestController(controllers)
-            started = true
+            if (!sessionListenerRegistered) {
+                sessionManager.addOnActiveSessionsChangedListener(
+                    sessionsListener,
+                    listenerComponent,
+                    mainHandler
+                )
+                sessionListenerRegistered = true
+            }
         } catch (_: Exception) {
-            _state.value = NowPlayingState(hasPermission = false)
+            // Permission is enabled in Settings but binder may still be rebinding on OEM ROMs (e.g. OxygenOS)
+            sessionListenerRegistered = false
+            requestListenerRebindIfPermitted()
         }
+        refreshSessions()
     }
 
     fun refreshSessions() {
@@ -113,10 +161,24 @@ class MediaControllerBridge(private val context: Context) {
             _state.value = NowPlayingState(hasPermission = false)
             return
         }
-        try {
-            val controllers = sessionManager.getActiveSessions(listenerComponent)
-            bindBestController(controllers)
-        } catch (_: Exception) {}
+        if (!MediaNotificationBridge.isListenerConnected) {
+            requestListenerRebindIfPermitted()
+        }
+        val systemControllers = try {
+            if (!sessionListenerRegistered) {
+                sessionManager.addOnActiveSessionsChangedListener(
+                    sessionsListener,
+                    listenerComponent,
+                    mainHandler
+                )
+                sessionListenerRegistered = true
+            }
+            sessionManager.getActiveSessions(listenerComponent)
+        } catch (_: Exception) {
+            requestListenerRebindIfPermitted()
+            emptyList()
+        }
+        bindBestController(mergeWithNotificationTokens(systemControllers))
     }
 
     fun stop() {
@@ -124,9 +186,15 @@ class MediaControllerBridge(private val context: Context) {
         if (!started) return
         try {
             activeController?.unregisterCallback(controllerCallback)
-            sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
         } catch (_: Exception) {}
+        if (sessionListenerRegistered) {
+            try {
+                sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
+            } catch (_: Exception) {}
+            sessionListenerRegistered = false
+        }
         activeController = null
+        lastFallbackSnapshot = null
         started = false
     }
 
@@ -134,7 +202,8 @@ class MediaControllerBridge(private val context: Context) {
         if (activeController == null) refreshSessions()
         val ctrl = activeController
         if (ctrl == null) {
-            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            val sent = sendPendingIntent(lastFallbackSnapshot?.playPauseIntent)
+            if (!sent) dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
             return
         }
         val pb = ctrl.playbackState
@@ -142,48 +211,78 @@ class MediaControllerBridge(private val context: Context) {
             pb?.state == PlaybackState.STATE_BUFFERING
         val actions = pb?.actions ?: 0L
 
-        val handled = when {
-            playing && (actions and PlaybackState.ACTION_PAUSE) != 0L -> {
-                ctrl.transportControls.pause()
-                true
-            }
-            !playing && (actions and PlaybackState.ACTION_PLAY) != 0L -> {
-                ctrl.transportControls.play()
-                true
-            }
-            (actions and PlaybackState.ACTION_PLAY_PAUSE) != 0L -> {
-                dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
-            }
-            else -> {
-                // Single fallback dispatch only (prevents double-toggle)
-                if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
-                    if (playing) ctrl.transportControls.pause() else ctrl.transportControls.play()
+        val handled = try {
+            when {
+                playing && (actions and PlaybackState.ACTION_PAUSE) != 0L -> {
+                    ctrl.transportControls.pause()
+                    true
                 }
-                true
+                !playing && (actions and PlaybackState.ACTION_PLAY) != 0L -> {
+                    ctrl.transportControls.play()
+                    true
+                }
+                (actions and PlaybackState.ACTION_PLAY_PAUSE) != 0L -> {
+                    dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+                }
+                else -> {
+                    if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)) {
+                        if (playing) ctrl.transportControls.pause() else ctrl.transportControls.play()
+                    }
+                    true
+                }
             }
+        } catch (_: Exception) {
+            false
         }
         if (!handled) {
-            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+            if (!sendPendingIntent(fallback?.playPauseIntent)) {
+                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PLAY_PAUSE)
+            }
         }
     }
 
     fun pause() {
-        val ctrl = activeController ?: return
-        try { ctrl.transportControls.pause() } catch (_: Exception) {}
+        val ctrl = activeController
+        if (ctrl != null) {
+            try {
+                ctrl.transportControls.pause()
+                return
+            } catch (_: Exception) {}
+        }
+        if (_state.value.isPlaying) {
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl?.packageName)
+            if (!sendPendingIntent(fallback?.playPauseIntent)) {
+                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PAUSE)
+            }
+        }
     }
 
     fun next() {
         if (activeController == null) refreshSessions()
         val ctrl = activeController
         if (ctrl == null) {
-            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            if (!sendPendingIntent(lastFallbackSnapshot?.nextIntent)) {
+                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            }
             return
         }
-        val actions = ctrl.playbackState?.actions ?: 0L
-        if ((actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L || actions == 0L) {
-            ctrl.transportControls.skipToNext()
-        } else if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_NEXT)) {
-            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+        val handled = try {
+            val actions = ctrl.playbackState?.actions ?: 0L
+            if ((actions and PlaybackState.ACTION_SKIP_TO_NEXT) != 0L || actions == 0L) {
+                ctrl.transportControls.skipToNext()
+                true
+            } else {
+                dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_NEXT)
+            }
+        } catch (_: Exception) {
+            false
+        }
+        if (!handled) {
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+            if (!sendPendingIntent(fallback?.nextIntent)) {
+                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_NEXT)
+            }
         }
     }
 
@@ -191,27 +290,53 @@ class MediaControllerBridge(private val context: Context) {
         if (activeController == null) refreshSessions()
         val ctrl = activeController
         if (ctrl == null) {
-            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            if (!sendPendingIntent(lastFallbackSnapshot?.prevIntent)) {
+                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
             return
         }
-        val actions = ctrl.playbackState?.actions ?: 0L
-        if ((actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L || actions == 0L) {
-            ctrl.transportControls.skipToPrevious()
-        } else if (!dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PREVIOUS)) {
-            dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+        val handled = try {
+            val actions = ctrl.playbackState?.actions ?: 0L
+            if ((actions and PlaybackState.ACTION_SKIP_TO_PREVIOUS) != 0L || actions == 0L) {
+                ctrl.transportControls.skipToPrevious()
+                true
+            } else {
+                dispatchControllerKey(ctrl, KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
+        } catch (_: Exception) {
+            false
+        }
+        if (!handled) {
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+            if (!sendPendingIntent(fallback?.prevIntent)) {
+                dispatchSystemMediaKey(KeyEvent.KEYCODE_MEDIA_PREVIOUS)
+            }
         }
     }
 
     fun seekTo(posMs: Long) {
-        activeController?.transportControls?.seekTo(posMs.coerceAtLeast(0L))
+        val ctrl = activeController ?: return
+        try {
+            ctrl.transportControls.seekTo(posMs.coerceAtLeast(0L))
+        } catch (_: Exception) {}
+    }
+
+    private fun sendPendingIntent(pi: PendingIntent?): Boolean {
+        if (pi == null) return false
+        return try {
+            pi.send()
+            true
+        } catch (_: Exception) {
+            false
+        }
     }
 
     private fun dispatchControllerKey(ctrl: MediaController, keyCode: Int): Boolean {
         val now = SystemClock.uptimeMillis()
         val down = KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0)
         val up = KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0)
-        val okDown = runCatching { ctrl.dispatchMediaButtonEvent(down) }.getOrDefault(false)
-        val okUp = runCatching { ctrl.dispatchMediaButtonEvent(up) }.getOrDefault(false)
+        val okDown = try { ctrl.dispatchMediaButtonEvent(down) } catch (_: Exception) { false }
+        val okUp = try { ctrl.dispatchMediaButtonEvent(up) } catch (_: Exception) { false }
         return okDown || okUp
     }
 
@@ -224,13 +349,41 @@ class MediaControllerBridge(private val context: Context) {
         } catch (_: Exception) {}
     }
 
+    private fun mergeWithNotificationTokens(systemControllers: List<MediaController>): List<MediaController> {
+        val seen = HashSet<MediaSession.Token>()
+        val merged = ArrayList<MediaController>(systemControllers.size + 2)
+        for (ctrl in systemControllers) {
+            if (seen.add(ctrl.sessionToken)) {
+                merged.add(ctrl)
+            }
+        }
+        val notifTokens = MediaNotificationBridge.getMediaSessionTokens()
+        for (token in notifTokens) {
+            if (seen.add(token)) {
+                try {
+                    merged.add(MediaController(appContext, token))
+                } catch (_: Exception) {
+                    // Token may have just been destroyed
+                }
+            }
+        }
+        return merged
+    }
+
     private fun bindBestController(controllers: List<MediaController>) {
-        val chosen = controllers.firstOrNull {
-            val s = it.playbackState?.state
-            s == PlaybackState.STATE_PLAYING || s == PlaybackState.STATE_BUFFERING
-        } ?: controllers.firstOrNull {
-            (it.playbackState?.actions ?: 0L) != 0L
-        } ?: controllers.firstOrNull()
+        val candidates = controllers.map { ctrl ->
+            val pb = ctrl.playbackState
+            val state = pb?.state
+            val isPlayingOrBuffering =
+                state == PlaybackState.STATE_PLAYING || state == PlaybackState.STATE_BUFFERING
+            val meta = ctrl.metadata
+            val hasTitle = !meta?.getString(MediaMetadata.METADATA_KEY_TITLE).isNullOrBlank() ||
+                !meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE).isNullOrBlank()
+            val hasActions = (pb?.actions ?: 0L) != 0L
+            SessionCandidate(isPlayingOrBuffering, hasTitle, hasActions)
+        }
+        val idx = pickBestSessionIndex(candidates)
+        val chosen = if (idx >= 0) controllers[idx] else null
 
         if (activeController?.sessionToken != chosen?.sessionToken) {
             try { activeController?.unregisterCallback(controllerCallback) } catch (_: Exception) {}
@@ -243,13 +396,35 @@ class MediaControllerBridge(private val context: Context) {
     private fun publishFromController() {
         val ctrl = activeController
         if (ctrl == null) {
-            lastLoadedUri = null
-            lastLoadedUriBitmap = null
-            _state.value = NowPlayingState(hasPermission = true, hasActiveSession = false)
+            // Fallback directly to active media notification snapshot (title/artist/art + PendingIntents)
+            val fallback = MediaNotificationBridge.getFallbackSnapshot(null)
+            lastFallbackSnapshot = fallback
+            if (fallback != null) {
+                _state.value = NowPlayingState(
+                    hasPermission = true,
+                    hasActiveSession = true,
+                    packageName = fallback.packageName,
+                    title = fallback.title,
+                    artist = fallback.artist,
+                    albumArt = fallback.largeIcon,
+                    isPlaying = false,
+                    positionMs = 0L,
+                    durationMs = 0L,
+                    playbackSpeed = 1f,
+                    lastPositionUpdateElapsedMs = SystemClock.elapsedRealtime()
+                )
+            } else {
+                lastLoadedUri = null
+                lastLoadedUriBitmap = null
+                _state.value = NowPlayingState(hasPermission = true, hasActiveSession = false)
+            }
             return
         }
+
         val meta = ctrl.metadata
         val pb = ctrl.playbackState
+        val fallback = MediaNotificationBridge.getFallbackSnapshot(ctrl.packageName)
+        lastFallbackSnapshot = fallback
 
         // Tier 1: Direct Bitmap in MediaMetadata
         val directArt = meta?.getBitmap(MediaMetadata.METADATA_KEY_ALBUM_ART)
@@ -264,7 +439,7 @@ class MediaControllerBridge(private val context: Context) {
 
         // Tier 3: Notification LargeIcon fallback (Spotify / Apple Music / YouTube Music)
         val notifArt = if (directArt == null) {
-            MediaNotificationBridge.getLargeIcon(ctrl.packageName)
+            fallback?.largeIcon ?: MediaNotificationBridge.getLargeIcon(ctrl.packageName)
         } else {
             null
         }
@@ -276,15 +451,23 @@ class MediaControllerBridge(private val context: Context) {
         val isPlayingNow = pb?.state == PlaybackState.STATE_PLAYING ||
             pb?.state == PlaybackState.STATE_BUFFERING
 
+        val title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_TITLE)?.takeIf { it.isNotBlank() }
+            ?: fallback?.title
+            ?: "Unknown Track"
+
+        val artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_DISPLAY_SUBTITLE)?.takeIf { it.isNotBlank() }
+            ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }
+            ?: fallback?.artist
+            ?: ""
+
         val next = NowPlayingState(
             hasPermission = true,
             hasActiveSession = true,
             packageName = ctrl.packageName,
-            title = meta?.getString(MediaMetadata.METADATA_KEY_TITLE)?.takeIf { it.isNotBlank() }
-                ?: "Unknown Track",
-            artist = meta?.getString(MediaMetadata.METADATA_KEY_ARTIST)?.takeIf { it.isNotBlank() }
-                ?: meta?.getString(MediaMetadata.METADATA_KEY_ALBUM)?.takeIf { it.isNotBlank() }
-                ?: "",
+            title = title,
+            artist = artist,
             albumArt = immediateArt,
             isPlaying = isPlayingNow,
             positionMs = pb?.position ?: 0L,

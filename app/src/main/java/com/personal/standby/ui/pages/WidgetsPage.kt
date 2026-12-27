@@ -168,14 +168,6 @@ fun WidgetsPage(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                VerticalStackDots(
-                    count = allTypes.size,
-                    selected = leftPager.currentPage,
-                    accentColor = accentColor,
-                    modifier = Modifier
-                        .align(Alignment.CenterStart)
-                        .padding(start = 6.dp)
-                )
             }
         }
 
@@ -205,14 +197,6 @@ fun WidgetsPage(
                         modifier = Modifier.fillMaxSize()
                     )
                 }
-                VerticalStackDots(
-                    count = allTypes.size,
-                    selected = rightPager.currentPage,
-                    accentColor = accentColor,
-                    modifier = Modifier
-                        .align(Alignment.CenterEnd)
-                        .padding(end = 6.dp)
-                )
             }
         }
 
@@ -728,30 +712,6 @@ private fun CompactMediaWidget(
             ) {
                 SkipNextIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(20.dp))
             }
-        }
-    }
-}
-
-@Composable
-private fun VerticalStackDots(
-    count: Int,
-    selected: Int,
-    accentColor: Color,
-    modifier: Modifier = Modifier
-) {
-    Column(
-        modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(LumeSpace.Xs),
-        horizontalAlignment = Alignment.CenterHorizontally
-    ) {
-        for (i in 0 until count) {
-            Box(
-                modifier = Modifier
-                    .width(3.dp)
-                    .height(if (i == selected) 10.dp else 4.dp)
-                    .clip(RoundedCornerShape(LumeRadius.Pill))
-                    .background(if (i == selected) accentColor else LumeColors.ElevatedBorder)
-            )
         }
     }
 }

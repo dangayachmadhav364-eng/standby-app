@@ -128,6 +128,16 @@ fun MediaPage(
         }
     }
 
+    // Trigger immediate session refresh when entering MediaPage, and gently poll only while idle
+    LaunchedEffect(nowPlaying.hasPermission, nowPlaying.hasActiveSession) {
+        if (nowPlaying.hasPermission && !nowPlaying.hasActiveSession) {
+            while (true) {
+                mediaBridge.refreshSessions()
+                delay(3_000L)
+            }
+        }
+    }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
@@ -161,7 +171,7 @@ fun MediaPage(
                 )
                 LumeEmptyStateCard(
                     title = "NOTIFICATION ACCESS REQUIRED",
-                    subtitle = "Open Lume Settings and grant Notification Access so album art and media controls work here.",
+                    subtitle = "Grant Notification Access in Lume Settings. If denied on Android 13–15+, open App info → ⋮ → Allow restricted settings first.",
                     accentColor = LumeColors.SetupAmber
                 )
             }
@@ -170,7 +180,12 @@ fun MediaPage(
 
         if (!nowPlaying.hasActiveSession) {
             Column(
-                modifier = Modifier.widthIn(max = 420.dp),
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        mediaBridge.refreshSessions()
+                    },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
             ) {
@@ -184,7 +199,7 @@ fun MediaPage(
                 }
                 LumeEmptyStateCard(
                     title = "NOTHING PLAYING",
-                    subtitle = "Start Spotify, Apple Music, or any player to see artwork and controls.",
+                    subtitle = "Start Spotify, Apple Music, or any player · tap here to refresh.",
                     accentColor = accentColor
                 )
             }

@@ -2,7 +2,7 @@
 
 Convention-first guide for humans and AI coding agents working on **Lume**, an OLED-safe Android bedside StandBy clock built with Jetpack Compose + Material 3.
 
-> **Current repo state:** `app/build.gradle.kts` and `README.md` are at `versionCode = 14`, `versionName = "3.0.0"`. Phase 7 additions (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `LumePhase7UnitTest.kt`, and `docs/index.html`) and Phase 8 in-app APK download/SHA-256 verification/install (`ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumePhase8UnitTest.kt`) are implemented — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
+> **Current repo state:** `app/build.gradle.kts` and `README.md` are at `versionCode = 15`, `versionName = "3.0.1"`. Phase 7 additions (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `LumePhase7UnitTest.kt`, and `docs/index.html`) and Phase 8 in-app APK download/SHA-256 verification/install (`ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumePhase8UnitTest.kt`) are implemented — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
 
 ---
 

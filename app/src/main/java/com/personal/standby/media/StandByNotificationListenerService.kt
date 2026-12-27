@@ -1,11 +1,13 @@
 package com.personal.standby.media
 
 import android.app.Notification
+import android.app.PendingIntent
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
 import android.content.IntentFilter
 import android.graphics.Bitmap
+import android.media.session.MediaSession
 import android.os.BatteryManager
 import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
@@ -22,13 +24,15 @@ import kotlinx.coroutines.SupervisorJob
 import kotlinx.coroutines.cancel
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 /**
  * Bound by Android once Notification Access is granted.
  * Powers:
  * 1. Instant charger plug-in auto-launch (when locked) & prompt notifications
- * 2. Tier-3 Notification LargeIcon album art fallback & live media notification updates
- * 3. MediaSessionManager.getActiveSessions(...) access for MediaControllerBridge
+ * 2. Direct MediaSession.Token & notification action extraction (prevents silent OEM failures)
+ * 3. Tier-3 Notification LargeIcon album art fallback & live media notification updates
+ * 4. MediaSessionManager.getActiveSessions(...) access for MediaControllerBridge
  */
 class StandByNotificationListenerService : NotificationListenerService() {
 
@@ -116,12 +120,23 @@ class StandByNotificationListenerService : NotificationListenerService() {
 
     override fun onListenerConnected() {
         super.onListenerConnected()
+        MediaNotificationBridge.setListenerConnected(true)
         MediaNotificationBridge.setLargeIconProvider { pkg -> findMediaLargeIcon(pkg) }
+        MediaNotificationBridge.setMediaTokensProvider { extractMediaSessionTokens() }
+        MediaNotificationBridge.setFallbackSnapshotProvider { pkg -> extractFallbackSnapshot(pkg) }
         registerPowerReceiver()
+        // Immediately notify any waiting MediaControllerBridge that binder access is live
+        MediaNotificationBridge.notifyMediaNotificationUpdated()
     }
 
     override fun onNotificationPosted(sbn: StatusBarNotification?) {
-        if (sbn?.notification?.extras?.containsKey(Notification.EXTRA_MEDIA_SESSION) == true) {
+        if (isMediaNotification(sbn)) {
+            MediaNotificationBridge.notifyMediaNotificationUpdated()
+        }
+    }
+
+    override fun onNotificationRemoved(sbn: StatusBarNotification?) {
+        if (isMediaNotification(sbn)) {
             MediaNotificationBridge.notifyMediaNotificationUpdated()
         }
     }
@@ -135,6 +150,101 @@ class StandByNotificationListenerService : NotificationListenerService() {
         cleanup()
         serviceScope.cancel()
         super.onDestroy()
+    }
+
+    private fun isMediaNotification(sbn: StatusBarNotification?): Boolean {
+        val notif = sbn?.notification ?: return false
+        return notif.extras.containsKey(Notification.EXTRA_MEDIA_SESSION) ||
+            notif.category == Notification.CATEGORY_TRANSPORT
+    }
+
+    private fun extractMediaSessionTokens(): List<MediaSession.Token> {
+        return try {
+            val notifs = activeNotifications ?: return emptyList()
+            val seen = HashSet<MediaSession.Token>()
+            val result = ArrayList<MediaSession.Token>()
+            for (sbn in notifs) {
+                val token = sbn.notification.extras.getParcelable(
+                    Notification.EXTRA_MEDIA_SESSION,
+                    MediaSession.Token::class.java
+                ) ?: continue
+                if (seen.add(token)) {
+                    result.add(token)
+                }
+            }
+            result
+        } catch (_: Exception) {
+            emptyList()
+        }
+    }
+
+    private fun extractFallbackSnapshot(preferredPackage: String?): MediaNotificationSnapshot? {
+        return try {
+            val notifs = activeNotifications ?: return null
+            val mediaSbn = if (!preferredPackage.isNullOrBlank()) {
+                notifs.firstOrNull { it.packageName == preferredPackage && isMediaNotification(it) }
+            } else {
+                null
+            } ?: notifs.firstOrNull {
+                it.notification.extras.containsKey(Notification.EXTRA_MEDIA_SESSION)
+            } ?: notifs.firstOrNull {
+                it.notification.category == Notification.CATEGORY_TRANSPORT
+            } ?: return null
+
+            val notif = mediaSbn.notification
+            val extras = notif.extras
+            val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() } ?: return null
+            val artist = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim()
+                ?.takeIf { it.isNotEmpty() }
+                ?: extras.getCharSequence(Notification.EXTRA_SUB_TEXT)?.toString()?.trim()
+                ?: ""
+
+            val largeIcon = try {
+                notif.getLargeIcon()?.loadDrawable(applicationContext)?.let {
+                    MediaNotificationBridge.drawableToBitmap(it)
+                }
+            } catch (_: Exception) {
+                null
+            }
+
+            var prevIntent: PendingIntent? = null
+            var playPauseIntent: PendingIntent? = null
+            var nextIntent: PendingIntent? = null
+            val actions = notif.actions.orEmpty()
+            for (action in actions) {
+                val label = action.title?.toString()?.lowercase(Locale.ROOT).orEmpty()
+                val pi = action.actionIntent ?: continue
+                when {
+                    prevIntent == null && (label.contains("prev") || label.contains("back") || label.contains("rewind")) ->
+                        prevIntent = pi
+                    nextIntent == null && (label.contains("next") || label.contains("skip") || label.contains("forward")) ->
+                        nextIntent = pi
+                    playPauseIntent == null && (label.contains("play") || label.contains("pause") || label.contains("resume")) ->
+                        playPauseIntent = pi
+                }
+            }
+            // Standard 3-button compact transport fallback (prev, play/pause, next)
+            if (prevIntent == null && playPauseIntent == null && nextIntent == null && actions.size >= 3) {
+                prevIntent = actions[0].actionIntent
+                playPauseIntent = actions[1].actionIntent
+                nextIntent = actions[2].actionIntent
+            } else if (playPauseIntent == null && actions.size == 1) {
+                playPauseIntent = actions[0].actionIntent
+            }
+
+            MediaNotificationSnapshot(
+                packageName = mediaSbn.packageName,
+                title = title,
+                artist = artist,
+                largeIcon = largeIcon,
+                prevIntent = prevIntent,
+                playPauseIntent = playPauseIntent,
+                nextIntent = nextIntent
+            )
+        } catch (_: Exception) {
+            null
+        }
     }
 
     private fun findMediaLargeIcon(packageName: String): Bitmap? {
@@ -171,7 +281,10 @@ class StandByNotificationListenerService : NotificationListenerService() {
     }
 
     private fun cleanup() {
+        MediaNotificationBridge.setListenerConnected(false)
         MediaNotificationBridge.setLargeIconProvider(null)
+        MediaNotificationBridge.setMediaTokensProvider(null)
+        MediaNotificationBridge.setFallbackSnapshotProvider(null)
         if (receiverRegistered) {
             try {
                 unregisterReceiver(powerReceiver)

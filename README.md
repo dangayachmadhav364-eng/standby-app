@@ -1,9 +1,9 @@
-# Lume (Android) — v3.0.0
+# Lume (Android) — v3.0.1
 
 OLED-safe Android bedside StandBy clock built with **Jetpack Compose + Material 3**, unified on a WCAG 2.1 AA true-black (`#000000`) design token system (`LumeColors`, `LumeTokens`, `LumeComponents`, `LumeGlass`, `LumeThemes`), modernized on **Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0**, and shipped as a signed **~2.3 MiB** R8-shrunk APK via **GitHub Releases**.
 
 ## Download & In-Place Updates
-- **Latest release:** [Lume v3.0.0](https://github.com/dangayachmadhav364-eng/standby-app/releases/latest) (`Lume-v3.0.0.apk` · `SHA256SUMS.txt`)
+- **Latest release:** [Lume v3.0.1](https://github.com/dangayachmadhav364-eng/standby-app/releases/latest) (`Lume-v3.0.1.apk` · `SHA256SUMS.txt`)
 - **In-app updater (v2.9.5+):** Settings checks GitHub Releases (`api.github.com` with `releases/latest` redirect fallback), downloads APKs directly through `SafeNetworkGuard`, verifies ZIP magic bytes + SHA-256 digest, and launches Android's installer in-place via a strictly scoped `FileProvider`.
 - **Signing & migration:** Release APKs are consistently signed with `CN=Lume Release, O=Lume, C=IN` (v2/v3), so updates install in-place without losing settings. Upgrading from an old **debug** build requires uninstalling first (use **Backup & Restore → Export JSON** in Settings to preserve your setup).
 - **Requirements:** Android 14+ (`minSdk = 34`, `targetSdk = 36`, `compileSdk = 37`).
