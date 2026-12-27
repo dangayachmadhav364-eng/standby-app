@@ -122,7 +122,8 @@ fun LargeDigitalFace(
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.padding(
-                        horizontal = (digitSp * 0.03f).dp,
+                        start = (digitSp * 0.03f).dp,
+                        end = (digitSp * 0.03f).dp,
                         bottom = (digitSp * 0.06f).dp
                     )
                 )
