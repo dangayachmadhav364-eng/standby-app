@@ -73,11 +73,15 @@ import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.standby.BuildConfig
 import com.personal.standby.charging.ChargingJobService
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.data.ApkDownloadResult
+import com.personal.standby.data.ApkUpdateInstaller
 import com.personal.standby.data.ReleaseInfo
 import com.personal.standby.data.ReleaseUpdateChecker
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.BeatMode
+import java.io.File
+import java.util.Locale
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.SettingsBackupCodec
 import com.personal.standby.prefs.StandByPreferences
@@ -249,9 +253,17 @@ private fun LumeSettingsScreen(
     }
 
     val perms = remember(refreshTick) { readPermissionStatus(context) }
+    val canInstallPackages = remember(refreshTick) { ApkUpdateInstaller.canInstallPackages(context) }
     var releaseInfo by remember { mutableStateOf<ReleaseInfo?>(null) }
     var updateChecking by remember { mutableStateOf(false) }
     var updateStatusText by remember { mutableStateOf("Checking GitHub Releases...") }
+    var downloadingUpdate by remember { mutableStateOf(false) }
+    var downloadProgress by remember { mutableStateOf(0f) }
+    var downloadedBytes by remember { mutableStateOf(0L) }
+    var downloadTotalBytes by remember { mutableStateOf(-1L) }
+    var downloadedApkFile by remember { mutableStateOf<File?>(null) }
+    var downloadVerifiedSha256 by remember { mutableStateOf(false) }
+    var downloadError by remember { mutableStateOf<String?>(null) }
 
     LaunchedEffect(Unit) {
         updateChecking = true
@@ -392,6 +404,14 @@ private fun LumeSettingsScreen(
 
         // GitHub Release Update Banner (shown when a newer release exists on GitHub)
         releaseInfo?.takeIf { it.isUpdateAvailable }?.let { update ->
+            val expectedFile = remember(update.tagName) {
+                ApkUpdateInstaller.cachedApkFile(context, update.tagName)
+            }
+            val readyFile = downloadedApkFile?.takeIf {
+                it.absolutePath == expectedFile.absolutePath && it.isFile
+            }
+            val hasApkUrl = !update.apkDownloadUrl.isNullOrBlank()
+
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -433,20 +453,173 @@ private fun LumeSettingsScreen(
                         maxLines = 2
                     )
                 }
-                LumePrimaryPillButton(
-                    text = "Open GitHub Release",
-                    accentColor = accent,
-                    height = LumeTouch.CompactTarget,
+
+                if (downloadingUpdate) {
+                    val progressFraction = downloadProgress.coerceIn(0f, 1f)
+                    val mbDone = downloadedBytes / (1024.0 * 1024.0)
+                    val progressLabel = if (downloadTotalBytes > 0L) {
+                        val mbTotal = downloadTotalBytes / (1024.0 * 1024.0)
+                        val pct = (progressFraction * 100f).toInt()
+                        String.format(Locale.US, "Downloading %d%% · %.1f / %.1f MB", pct, mbDone, mbTotal)
+                    } else {
+                        String.format(Locale.US, "Downloading %.1f MB…", mbDone)
+                    }
+                    Box(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .height(6.dp)
+                            .clip(RoundedCornerShape(LumeRadius.Pill))
+                            .background(LumeColors.ControlTrack)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .fillMaxWidth(fraction = if (progressFraction > 0.02f) progressFraction else 0.06f)
+                                .height(6.dp)
+                                .clip(RoundedCornerShape(LumeRadius.Pill))
+                                .background(accent)
+                        )
+                    }
+                    Text(
+                        text = progressLabel,
+                        color = LumeColors.TextSecondary,
+                        fontSize = 11.5.sp
+                    )
+                } else if (readyFile != null) {
+                    val readyHint = when {
+                        !canInstallPackages && downloadVerifiedSha256 ->
+                            "SHA-256 verified · Allow install permission to finish updating"
+                        !canInstallPackages ->
+                            "Download ready · Allow install permission to finish updating"
+                        downloadVerifiedSha256 ->
+                            "SHA-256 verified · Ready to install in-place"
+                        else ->
+                            "Download ready · Tap Install to update in-place"
+                    }
+                    Text(
+                        text = readyHint,
+                        color = if (canInstallPackages) LumeColors.ReadyGreen else LumeColors.SetupAmber,
+                        fontSize = 11.5.sp
+                    )
+                }
+
+                downloadError?.let { err ->
+                    Text(
+                        text = err,
+                        color = LumeColors.DangerRed,
+                        fontSize = 11.5.sp
+                    )
+                }
+
+                Row(
                     modifier = Modifier.fillMaxWidth(),
-                    onClick = {
-                        val targetUrl = update.releasePageUrl
-                        try {
-                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                        } catch (_: Exception) {
-                            // Ignore if no browser handler is available
+                    horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    when {
+                        downloadingUpdate -> {
+                            LumeSecondaryPillButton(
+                                text = "Downloading…",
+                                textColor = LumeColors.TextSecondary,
+                                borderColor = LumeColors.CardBorder,
+                                height = LumeTouch.CompactTarget,
+                                modifier = Modifier.weight(1f),
+                                onClick = {}
+                            )
+                        }
+                        readyFile != null && !canInstallPackages -> {
+                            LumePrimaryPillButton(
+                                text = "Allow Install",
+                                accentColor = accent,
+                                height = LumeTouch.CompactTarget,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    ApkUpdateInstaller.openInstallPermissionSettings(context)
+                                }
+                            )
+                        }
+                        readyFile != null -> {
+                            LumePrimaryPillButton(
+                                text = "Install ${update.tagName}",
+                                accentColor = accent,
+                                height = LumeTouch.CompactTarget,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    val launched = ApkUpdateInstaller.launchPackageInstaller(context, readyFile)
+                                    if (!launched) {
+                                        downloadError = "Could not open installer · tap GitHub to install manually"
+                                    }
+                                }
+                            )
+                        }
+                        hasApkUrl -> {
+                            LumePrimaryPillButton(
+                                text = "Download & Install",
+                                accentColor = accent,
+                                height = LumeTouch.CompactTarget,
+                                modifier = Modifier.weight(1f),
+                                onClick = {
+                                    downloadError = null
+                                    downloadVerifiedSha256 = false
+                                    downloadedBytes = 0L
+                                    downloadTotalBytes = -1L
+                                    downloadProgress = 0f
+                                    downloadingUpdate = true
+                                    scope.launch {
+                                        val result = ApkUpdateInstaller.downloadReleaseApk(
+                                            context = context,
+                                            release = update,
+                                            onProgress = { done, total ->
+                                                scope.launch(Dispatchers.Main) {
+                                                    downloadedBytes = done
+                                                    downloadTotalBytes = total
+                                                    downloadProgress = if (total > 0L) {
+                                                        done.toFloat() / total.toFloat()
+                                                    } else {
+                                                        0f
+                                                    }
+                                                }
+                                            }
+                                        )
+                                        downloadingUpdate = false
+                                        when (result) {
+                                            is ApkDownloadResult.Ready -> {
+                                                downloadedApkFile = result.apkFile
+                                                downloadVerifiedSha256 = !update.expectedSha256.isNullOrBlank()
+                                                if (ApkUpdateInstaller.canInstallPackages(context)) {
+                                                    val launched = ApkUpdateInstaller.launchPackageInstaller(
+                                                        context,
+                                                        result.apkFile
+                                                    )
+                                                    if (!launched) {
+                                                        downloadError = "Could not launch package installer"
+                                                    }
+                                                }
+                                            }
+                                            is ApkDownloadResult.Error -> {
+                                                downloadedApkFile = null
+                                                downloadError = result.message
+                                            }
+                                        }
+                                    }
+                                }
+                            )
                         }
                     }
-                )
+
+                    LumeSecondaryPillButton(
+                        text = if (hasApkUrl) "GitHub" else "Open GitHub Release",
+                        height = LumeTouch.CompactTarget,
+                        modifier = if (hasApkUrl) Modifier else Modifier.fillMaxWidth(),
+                        onClick = {
+                            val targetUrl = update.releasePageUrl
+                            try {
+                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                            } catch (_: Exception) {
+                                // Ignore if no browser handler is available
+                            }
+                        }
+                    )
+                }
             }
         }
 

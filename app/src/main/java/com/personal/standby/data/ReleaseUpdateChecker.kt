@@ -13,7 +13,8 @@ data class ReleaseInfo(
     val releasePageUrl: String,
     val apkDownloadUrl: String?,
     val notesPreview: String,
-    val isUpdateAvailable: Boolean
+    val isUpdateAvailable: Boolean,
+    val expectedSha256: String? = null
 )
 
 /**
@@ -33,6 +34,7 @@ object ReleaseUpdateChecker {
     private const val ALLOWED_RELEASE_PREFIX =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
     private const val MAX_RELEASE_JSON_BYTES = 128 * 1024
+    private val SHA256_DIGEST_REGEX = Regex("^sha256:([0-9a-f]{64})$", RegexOption.IGNORE_CASE)
 
     @Volatile
     private var cachedResult: ReleaseInfo? = null
@@ -94,8 +96,9 @@ object ReleaseUpdateChecker {
             title = "Lume $tag",
             releasePageUrl = trimmed,
             apkDownloadUrl = apkUrl,
-            notesPreview = "Tap to open release notes and download signed APK",
-            isUpdateAvailable = isNewerVersion(tag, currentVersion)
+            notesPreview = "Tap Download & Install to update directly from GitHub Releases",
+            isUpdateAvailable = isNewerVersion(tag, currentVersion),
+            expectedSha256 = null
         )
     }
 
@@ -119,6 +122,7 @@ object ReleaseUpdateChecker {
                 .take(140)
 
             var apkUrl: String? = null
+            var expectedSha256: String? = null
             val assets = root.optJSONArray("assets")
             if (assets != null) {
                 for (i in 0 until assets.length()) {
@@ -127,6 +131,8 @@ object ReleaseUpdateChecker {
                     val url = asset.optString("browser_download_url", "").trim()
                     if (name.endsWith(".apk", ignoreCase = true) && isAllowedReleaseUrl(url)) {
                         apkUrl = url
+                        val digestRaw = asset.optString("digest", "").trim()
+                        expectedSha256 = parseSha256Digest(digestRaw)
                         break
                     }
                 }
@@ -138,9 +144,15 @@ object ReleaseUpdateChecker {
                 releasePageUrl = htmlUrl,
                 apkDownloadUrl = apkUrl,
                 notesPreview = preview,
-                isUpdateAvailable = isNewerVersion(tag, currentVersion)
+                isUpdateAvailable = isNewerVersion(tag, currentVersion),
+                expectedSha256 = expectedSha256
             )
         }.getOrNull()
+    }
+
+    internal fun parseSha256Digest(raw: String?): String? {
+        if (raw.isNullOrBlank()) return null
+        return SHA256_DIGEST_REGEX.matchEntire(raw.trim())?.groupValues?.get(1)?.lowercase()
     }
 
     internal fun isAllowedReleaseUrl(url: String): Boolean {

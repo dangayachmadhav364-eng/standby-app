@@ -3,6 +3,8 @@ package com.personal.standby.security
 import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import java.io.ByteArrayOutputStream
+import java.io.File
+import java.io.FileOutputStream
 import java.io.InputStream
 import java.net.HttpURLConnection
 import java.net.Inet4Address
@@ -10,6 +12,7 @@ import java.net.Inet6Address
 import java.net.InetAddress
 import java.net.URI
 import java.net.URL
+import java.security.MessageDigest
 
 enum class MediaUriKind {
     REMOTE_HTTPS,
@@ -26,7 +29,14 @@ object SafeNetworkGuard {
 
     const val MAX_ALBUM_ART_BYTES = 2 * 1024 * 1024 // 2 MB
     const val MAX_WEATHER_JSON_BYTES = 64 * 1024    // 64 KB
+    const val MAX_APK_BYTES = 20 * 1024 * 1024      // 20 MB cap for signed release APK
     const val MAX_IMAGE_SOURCE_DIM = 8192
+
+    val APK_ALLOWED_HOSTS: Set<String> = setOf(
+        "github.com",
+        "release-assets.githubusercontent.com",
+        "objects.githubusercontent.com"
+    )
 
     /**
      * Classifies a URI string coming from third-party MediaMetadata.
@@ -265,6 +275,124 @@ object SafeNetworkGuard {
             null
         } finally {
             conn.disconnect()
+        }
+    }
+
+    /**
+     * Streams a remote HTTPS file directly to [destination] while enforcing SSRF IP checks,
+     * manual HTTPS-only redirect validation, host allowlisting, and [maxBytes] cap.
+     * Computes and returns the lowercase SHA-256 hex digest on success, or null on any failure.
+     */
+    fun downloadSafeHttpsFile(
+        urlString: String,
+        destination: File,
+        maxBytes: Int,
+        connectTimeoutMs: Int = 10_000,
+        readTimeoutMs: Int = 30_000,
+        userAgent: String = "LumeAndroid/Updater",
+        maxRedirects: Int = 3,
+        allowedHosts: Set<String>,
+        resolver: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) },
+        onProgress: (downloadedBytes: Long, totalBytes: Long) -> Unit = { _, _ -> }
+    ): String? {
+        if (maxBytes <= 0) return null
+        var currentUri = try {
+            URI(urlString.trim())
+        } catch (_: Exception) {
+            return null
+        }
+        var hops = 0
+
+        while (hops <= maxRedirects) {
+            if (!isValidHttpsUri(currentUri)) return null
+            val host = currentUri.host?.lowercase() ?: return null
+            if (host !in allowedHosts) return null
+            if (!isHostPubliclyRoutable(host, resolver)) return null
+
+            val conn = try {
+                (URL(currentUri.toString()).openConnection() as HttpURLConnection).apply {
+                    connectTimeout = connectTimeoutMs
+                    readTimeout = readTimeoutMs
+                    instanceFollowRedirects = false
+                    setRequestProperty("User-Agent", userAgent)
+                }
+            } catch (_: Exception) {
+                return null
+            }
+
+            try {
+                val code = conn.responseCode
+                if (code in setOf(301, 302, 303, 307, 308)) {
+                    if (hops >= maxRedirects) return null
+                    val location = conn.getHeaderField("Location")?.takeIf { it.isNotBlank() } ?: return null
+                    currentUri = try {
+                        currentUri.resolve(location)
+                    } catch (_: Exception) {
+                        return null
+                    }
+                    hops++
+                    continue
+                }
+                if (code !in 200..299) return null
+
+                val contentLen = conn.contentLengthLong
+                if (contentLen > maxBytes.toLong()) return null
+
+                val digest = MessageDigest.getInstance("SHA-256")
+                val chunk = ByteArray(16 * 1024)
+                var total = 0L
+                var lastReportMs = 0L
+
+                destination.parentFile?.mkdirs()
+                conn.inputStream.use { input ->
+                    FileOutputStream(destination).use { output ->
+                        while (true) {
+                            val n = input.read(chunk)
+                            if (n < 0) break
+                            total += n
+                            if (total > maxBytes.toLong()) {
+                                return null
+                            }
+                            digest.update(chunk, 0, n)
+                            output.write(chunk, 0, n)
+                            val now = System.currentTimeMillis()
+                            if (now - lastReportMs >= 80L || (contentLen > 0L && total >= contentLen)) {
+                                lastReportMs = now
+                                onProgress(total, contentLen)
+                            }
+                        }
+                        output.flush()
+                    }
+                }
+                if (total <= 0L) return null
+                onProgress(total, if (contentLen > 0L) contentLen else total)
+                return digest.digest().joinToString("") { "%02x".format(it) }
+            } catch (_: Exception) {
+                return null
+            } finally {
+                conn.disconnect()
+            }
+        }
+        return null
+    }
+
+    /**
+     * Verifies a downloaded APK begins with a standard ZIP local file header (`PK\x03\x04`).
+     */
+    fun hasApkZipMagic(file: File): Boolean {
+        if (!file.isFile || file.length() < 4L) return false
+        return try {
+            val header = ByteArray(4)
+            file.inputStream().use { input ->
+                val read = input.read(header)
+                read == 4 &&
+                    header[0] == 0x50.toByte() &&
+                    header[1] == 0x4B.toByte() &&
+                    header[2] == 0x03.toByte() &&
+                    header[3] == 0x04.toByte()
+            }
+        } catch (_: Exception) {
+            false
         }
     }
 
