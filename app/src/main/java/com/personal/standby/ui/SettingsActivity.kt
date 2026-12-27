@@ -908,6 +908,14 @@ private fun LumeSettingsScreen(
                 )
             }
         ) {
+            if (!perms.overlay || !perms.listener) {
+                Text(
+                    text = "Denied on Android 13–15+? Open App info → ⋮ → Allow restricted settings, then retry.",
+                    color = LumeColors.TextMuted,
+                    fontSize = 11.5.sp,
+                    modifier = Modifier.padding(bottom = LumeSpace.Xs)
+                )
+            }
             PermissionRow(
                 title = "Charging Prompt Notifications",
                 subtitle = "Shows Activate banner when plugged in",
@@ -965,7 +973,7 @@ private fun LumeSettingsScreen(
             HorizontalDivider(color = LumeColors.Divider)
 
             PermissionRow(
-                title = "Battery Unrestricted (One UI)",
+                title = "Battery Unrestricted",
                 subtitle = "Prevents sleeping the plug-in listener",
                 ready = perms.batteryUnrestricted,
                 onClick = onOpenBatterySettings

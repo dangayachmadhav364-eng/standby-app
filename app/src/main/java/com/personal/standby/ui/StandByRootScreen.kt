@@ -64,7 +64,6 @@ import com.personal.standby.alarm.AlarmReceiver
 import com.personal.standby.alarm.AlarmScheduler
 import com.personal.standby.alarm.AlarmStateBus
 import com.personal.standby.data.BatteryTelemetry
-import com.personal.standby.data.BixbyLauncher
 import com.personal.standby.data.CalendarEventItem
 import com.personal.standby.data.CalendarRepository
 import com.personal.standby.data.WeatherRepository
@@ -155,7 +154,6 @@ fun StandByRootScreen(
 
     var weather by remember { mutableStateOf<WeatherSnapshot?>(null) }
     var upcomingEvents by remember { mutableStateOf<List<CalendarEventItem>>(emptyList()) }
-    var bixbyStatus by remember { mutableStateOf<String?>(null) }
     var activeOverlay by remember { mutableStateOf(ActiveOverlay.NONE) }
 
     val ringingAlert by AlarmStateBus.ringing.collectAsState()
@@ -481,37 +479,8 @@ fun StandByRootScreen(
                         hudInteractionSeq++
                         activeOverlay = ActiveOverlay.CHARGING
                     }
-                    PillAction("Bixby", LumeColors.InfoBlue, enabled = hudVisible) {
-                        hudInteractionSeq++
-                        bixbyStatus = if (privacyRedacted) {
-                            "Unlock device to use Bixby"
-                        } else {
-                            BixbyLauncher.launch(context)
-                        }
-                    }
                 }
             }
-        }
-
-        // Transient Bixby status feedback
-        bixbyStatus?.let { msg ->
-            LaunchedEffect(msg) {
-                delay(3500L)
-                bixbyStatus = null
-            }
-            Text(
-                text = msg,
-                color = LumeColors.TextPrimary,
-                fontSize = 13.sp,
-                fontWeight = FontWeight.Medium,
-                modifier = Modifier
-                    .align(Alignment.TopCenter)
-                    .padding(top = LumeSpace.Lg)
-                    .clip(RoundedCornerShape(LumeRadius.Pill))
-                    .background(LumeColors.ElevatedSurface)
-                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(LumeRadius.Pill))
-                    .padding(horizontal = LumeSpace.Lg, vertical = LumeSpace.Sm)
-            )
         }
 
         // Smooth animated overlays

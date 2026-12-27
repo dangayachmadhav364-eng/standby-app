@@ -158,8 +158,7 @@ fun LumeSegmentedTabs(
             .clip(RoundedCornerShape(LumeRadius.Chip))
             .background(LumeColors.ControlTrack)
             .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Chip))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
+            .padding(3.dp)
     ) {
         labels.forEachIndexed { idx, label ->
             val selected = idx == selectedIndex

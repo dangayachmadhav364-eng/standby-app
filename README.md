@@ -1,12 +1,13 @@
-# Lume (Android) — v2.9.5
+# Lume (Android) — v3.0.0
 
-OLED-safe Android bedside StandBy clock built with **Jetpack Compose + Material 3**, unified on a WCAG 2.1 AA true-black (`#000000`) design token system (`LumeColors`, `LumeTokens`, `LumeComponents`, `LumeGlass`, `LumeThemes`), modernized on **Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0**, and shipped as a signed **~2.27 MiB** R8-shrunk APK via **GitHub Releases**.
+OLED-safe Android bedside StandBy clock built with **Jetpack Compose + Material 3**, unified on a WCAG 2.1 AA true-black (`#000000`) design token system (`LumeColors`, `LumeTokens`, `LumeComponents`, `LumeGlass`, `LumeThemes`), modernized on **Gradle 9.9.4 / AGP 9.5.3 / Kotlin 2.5.0**, and shipped as a signed **~2.3 MiB** R8-shrunk APK via **GitHub Releases**.
 
 ## Download & In-Place Updates
-- **Latest release:** [Lume v2.9.5](https://github.com/dangayachmadhav364-eng/standby-app/releases/latest) (`Lume-v2.9.5.apk` · `2,379,280` bytes · `SHA256SUMS.txt`)
+- **Latest release:** [Lume v3.0.0](https://github.com/dangayachmadhav364-eng/standby-app/releases/latest) (`Lume-v3.0.0.apk` · `SHA256SUMS.txt`)
 - **In-app updater (v2.9.5+):** Settings checks GitHub Releases (`api.github.com` with `releases/latest` redirect fallback), downloads APKs directly through `SafeNetworkGuard`, verifies ZIP magic bytes + SHA-256 digest, and launches Android's installer in-place via a strictly scoped `FileProvider`.
 - **Signing & migration:** Release APKs are consistently signed with `CN=Lume Release, O=Lume, C=IN` (v2/v3), so updates install in-place without losing settings. Upgrading from an old **debug** build requires uninstalling first (use **Backup & Restore → Export JSON** in Settings to preserve your setup).
 - **Requirements:** Android 14+ (`minSdk = 34`, `targetSdk = 36`, `compileSdk = 37`).
+- **OnePlus / Pixel / Android 13–15+ sideload tip:** If **Display over other apps** or **Notification access** shows *"App was denied access"*, open **App info → ⋮ → Allow restricted settings**, then enable the toggle.
 
 ## Highlights
 - **9 Clock Faces & 3 Movement Modes (`1Hz` / `8Hz` / `Sweep`):** Tri-Compax Mechanical Chronograph (ceramic tachymeter bezel, tappable 2/4 o'clock pushers, fluted crown, 1/5th-second track, recessed snailed 30M / 12H / SEC subdials, 4:30 date aperture), Classic, Minimal, Roman (Breguet hands & guilloché rings), Railway, World Time (24h GMT bezel + city pills), Large Digital, Flip Clock, and Solar Digital (horizon progress arc).

@@ -2,7 +2,7 @@
 
 Convention-first guide for humans and AI coding agents working on **Lume**, an OLED-safe Android bedside StandBy clock built with Jetpack Compose + Material 3.
 
-> **Current repo state:** `app/build.gradle.kts` and `README.md` are at `versionCode = 13`, `versionName = "2.9.5"`. Phase 7 additions (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `LumePhase7UnitTest.kt`, and `docs/index.html`) and Phase 8 in-app APK download/SHA-256 verification/install (`ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumePhase8UnitTest.kt`) are implemented — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md).
+> **Current repo state:** `app/build.gradle.kts` and `README.md` are at `versionCode = 14`, `versionName = "3.0.0"`. Phase 7 additions (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `LumePhase7UnitTest.kt`, and `docs/index.html`) and Phase 8 in-app APK download/SHA-256 verification/install (`ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumePhase8UnitTest.kt`) are implemented — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
 
 ---
 
@@ -137,7 +137,6 @@ app/src/main/java/com/personal/standby/
 ├── data/
 │   ├── AmbientLightMonitor.kt           # Lux sensor monitor for Night Mode
 │   ├── BatteryMonitor.kt                # Charging state, wattage/current/temp telemetry
-│   ├── BixbyLauncher.kt                 # Optional Bixby/voice assistant launcher
 │   ├── CalendarRepository.kt            # READ_CALENDAR agenda loader
 │   ├── ReleaseUpdateChecker.kt          # api.github.com + releases/latest redirect fallback
 │   └── WeatherRepository.kt             # Weather fetch, reverse geocoding, °C/°F formatting
