@@ -66,7 +66,11 @@ class StandByDreamService : DreamService() {
         super.onAttachedToWindow()
         ChargingPromptNotifier.cancel(applicationContext)
         prefs = StandByPreferences(applicationContext)
-        currentSettings = runBlocking { prefs.settingsFlow.first() }
+        currentSettings = try {
+            runBlocking { prefs.settingsFlow.first() }
+        } catch (_: Exception) {
+            StandBySettings()
+        }
         batteryMonitor = BatteryMonitor(applicationContext)
 
         val initialTelemetry = batteryMonitor.refresh()
@@ -90,6 +94,10 @@ class StandByDreamService : DreamService() {
 
         window?.let { win ->
             WindowCompat.setDecorFitsSystemWindows(win, false)
+            win.attributes = win.attributes.apply {
+                layoutInDisplayCutoutMode =
+                    android.view.WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_ALWAYS
+            }
             WindowInsetsControllerCompat(win, win.decorView).apply {
                 hide(WindowInsetsCompat.Type.systemBars())
                 systemBarsBehavior =

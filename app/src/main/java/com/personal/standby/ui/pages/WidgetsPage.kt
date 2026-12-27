@@ -18,10 +18,11 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
-import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -40,6 +41,8 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -54,6 +57,8 @@ import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.WidgetType
 import com.personal.standby.ui.components.CycleIcon
+import com.personal.standby.ui.components.LumeEmptyStateCard
+import com.personal.standby.ui.components.LumeStatusBadge
 import com.personal.standby.ui.components.MusicPlaceholderIcon
 import com.personal.standby.ui.components.PauseIcon
 import com.personal.standby.ui.components.PlayIcon
@@ -63,6 +68,9 @@ import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.faces.StandByClockFaceHost
 import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeRadius
+import com.personal.standby.ui.theme.LumeSpace
+import com.personal.standby.ui.theme.LumeTouch
 import kotlinx.coroutines.delay
 import java.util.Locale
 
@@ -96,8 +104,13 @@ fun WidgetsPage(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(start = 22.dp, top = 16.dp, end = 22.dp, bottom = 58.dp)
+            .background(LumeColors.Background)
+            .padding(
+                start = LumeSpace.Xl,
+                top = LumeSpace.Lg,
+                end = LumeSpace.Xl,
+                bottom = 58.dp
+            )
     ) {
         val isLandscape = maxWidth > maxHeight
         val allTypes = remember { WidgetType.entries }
@@ -159,7 +172,9 @@ fun WidgetsPage(
                     count = allTypes.size,
                     selected = leftPager.currentPage,
                     accentColor = accentColor,
-                    modifier = Modifier.align(Alignment.CenterStart).padding(start = 5.dp)
+                    modifier = Modifier
+                        .align(Alignment.CenterStart)
+                        .padding(start = 6.dp)
                 )
             }
         }
@@ -194,7 +209,9 @@ fun WidgetsPage(
                     count = allTypes.size,
                     selected = rightPager.currentPage,
                     accentColor = accentColor,
-                    modifier = Modifier.align(Alignment.CenterEnd).padding(end = 5.dp)
+                    modifier = Modifier
+                        .align(Alignment.CenterEnd)
+                        .padding(end = 6.dp)
                 )
             }
         }
@@ -202,7 +219,7 @@ fun WidgetsPage(
         if (isLandscape) {
             Row(
                 modifier = Modifier.fillMaxSize(),
-                horizontalArrangement = Arrangement.spacedBy(18.dp)
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
             ) {
                 leftStack(Modifier.weight(1f).fillMaxHeight())
                 rightStack(Modifier.weight(1f).fillMaxHeight())
@@ -210,7 +227,7 @@ fun WidgetsPage(
         } else {
             Column(
                 modifier = Modifier.fillMaxSize(),
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
             ) {
                 leftStack(Modifier.weight(1f).fillMaxWidth())
                 rightStack(Modifier.weight(1f).fillMaxWidth())
@@ -228,8 +245,6 @@ private fun WidgetSlot(
     use24Hour: Boolean = true,
     useFahrenheit: Boolean = false,
     worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
-    onSelectLeft: (WidgetType) -> Unit = { _ -> },
-    onSelectRight: (WidgetType) -> Unit = { _ -> },
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
     weather: WeatherSnapshot?,
@@ -244,12 +259,16 @@ private fun WidgetSlot(
     onOpenChargingPanel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
+    val haptic = LocalHapticFeedback.current
+    val locale = LocalLocale.current.platformLocale
+    val cardShape = RoundedCornerShape(LumeRadius.Card)
+
     Box(
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .clip(cardShape)
             .background(LumeColors.CardSurface)
-            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(22.dp))
-            .padding(16.dp)
+            .border(1.dp, LumeColors.CardBorder, cardShape)
+            .padding(LumeSpace.Lg)
     ) {
         when (type) {
             WidgetType.CLOCK -> {
@@ -274,19 +293,41 @@ private fun WidgetSlot(
                     modifier = Modifier.fillMaxSize(),
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(
-                        text = if (privacyRedacted) "UPCOMING · PRIVATE" else "UPCOMING & ALARM",
-                        color = accentColor,
-                        fontSize = 12.sp,
-                        letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.Bold
-                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = LumeTouch.CompactTarget),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                    ) {
+                        Text(
+                            text = "UPCOMING & ALARM",
+                            color = accentColor,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 1.4.sp,
+                            fontWeight = FontWeight.Bold,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                        if (privacyRedacted) {
+                            LumeStatusBadge(
+                                text = "PRIVATE",
+                                fgColor = LumeColors.SetupAmber,
+                                bgColor = LumeColors.SetupAmberBg
+                            )
+                        }
+                    }
 
                     if (upcomingEvents.isEmpty()) {
-                        Text(
-                            text = "No upcoming events in the next 3 days",
-                            color = LumeColors.TextSecondary,
-                            fontSize = 16.sp
+                        LumeEmptyStateCard(
+                            title = if (privacyRedacted) "EVENTS HIDDEN" else "CLEAR SCHEDULE",
+                            subtitle = if (privacyRedacted) {
+                                "Unlock device to view upcoming events"
+                            } else {
+                                "No upcoming events in the next 3 days"
+                            },
+                            accentColor = LumeColors.TextSecondary,
+                            modifier = Modifier.padding(vertical = LumeSpace.Xs)
                         )
                     } else {
                         Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
@@ -295,16 +336,16 @@ private fun WidgetSlot(
                                     Box(
                                         modifier = Modifier
                                             .width(3.dp)
-                                            .height(30.dp)
-                                            .clip(RoundedCornerShape(99.dp))
-                                            .background(if (idx == 0) accentColor else Color(0xFF3E3E4C))
+                                            .height(34.dp)
+                                            .clip(RoundedCornerShape(LumeRadius.Pill))
+                                            .background(if (idx == 0) accentColor else LumeColors.ElevatedBorder)
                                     )
-                                    Spacer(modifier = Modifier.width(10.dp))
+                                    Spacer(modifier = Modifier.width(LumeSpace.Md))
                                     Column {
                                         Text(
                                             text = ev.title,
                                             color = LumeColors.TextPrimary,
-                                            fontSize = 15.sp,
+                                            fontSize = 16.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
@@ -312,7 +353,8 @@ private fun WidgetSlot(
                                         Text(
                                             text = ev.timeLabel,
                                             color = LumeColors.TextSecondary,
-                                            fontSize = 12.sp,
+                                            fontSize = 12.5.sp,
+                                            style = TextStyle(fontFeatureSettings = "tnum"),
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis
                                         )
@@ -322,12 +364,18 @@ private fun WidgetSlot(
                         }
                     }
 
-                    Text(
-                        text = if (!nextAlarmLabel.isNullOrBlank()) "Next Alarm · $nextAlarmLabel" else "No active alarm",
-                        color = accentColor,
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Medium
-                    )
+                    Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
+                        HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
+                        Text(
+                            text = if (!nextAlarmLabel.isNullOrBlank()) "Next Alarm · $nextAlarmLabel" else "No active alarm",
+                            color = if (!nextAlarmLabel.isNullOrBlank()) accentColor else LumeColors.TextMuted,
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
             }
 
@@ -337,30 +385,63 @@ private fun WidgetSlot(
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
                     Text(
-                        text = (weather?.cityLabel ?: "WEATHER").uppercase(androidx.compose.ui.platform.LocalLocale.current.platformLocale),
+                        text = (weather?.cityLabel ?: "WEATHER").uppercase(locale),
                         color = accentColor,
-                        fontSize = 12.sp,
+                        fontSize = 11.5.sp,
                         letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.Bold
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(end = LumeTouch.CompactTarget)
                     )
                     if (weather != null) {
-                        Column {
-                            Text(WeatherRepository.formatTemp(weather.currentTempC, useFahrenheit), color = LumeColors.TextPrimary, fontSize = 52.sp, fontWeight = FontWeight.Light)
-                            Text("${weather.conditionText} · Feels ${WeatherRepository.formatTemp(weather.apparentTempC, useFahrenheit)}", color = LumeColors.TextSecondary, fontSize = 14.sp)
+                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                            Text(
+                                text = WeatherRepository.formatTemp(weather.currentTempC, useFahrenheit),
+                                color = LumeColors.TextPrimary,
+                                fontSize = 54.sp,
+                                fontWeight = FontWeight.Light,
+                                style = TextStyle(fontFeatureSettings = "tnum")
+                            )
+                            Text(
+                                text = "${weather.conditionText} · Feels ${WeatherRepository.formatTemp(weather.apparentTempC, useFahrenheit)}",
+                                color = LumeColors.TextSecondary,
+                                fontSize = 14.sp,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
                         }
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            weather.hourly.take(4).forEach { h ->
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(h.hourLabel, color = LumeColors.TextMuted, fontSize = 12.sp)
-                                    Text("${WeatherRepository.convertTemp(h.tempC, useFahrenheit)}°", color = LumeColors.TextPrimary, fontSize = 15.sp, fontWeight = FontWeight.SemiBold)
+                        Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
+                            HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween
+                            ) {
+                                weather.hourly.take(4).forEach { h ->
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = h.hourLabel,
+                                            color = LumeColors.TextMuted,
+                                            fontSize = 12.sp,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                        Text(
+                                            text = "${WeatherRepository.convertTemp(h.tempC, useFahrenheit)}°",
+                                            color = LumeColors.TextPrimary,
+                                            fontSize = 15.5.sp,
+                                            fontWeight = FontWeight.SemiBold,
+                                            style = TextStyle(fontFeatureSettings = "tnum")
+                                        )
+                                    }
                                 }
                             }
                         }
                     } else {
-                        Text("Loading Open-Meteo...", color = LumeColors.TextSecondary, fontSize = 16.sp)
+                        LumeEmptyStateCard(
+                            title = "FETCHING FORECAST",
+                            subtitle = "Loading Open-Meteo conditions...",
+                            accentColor = LumeColors.TextSecondary
+                        )
                         Spacer(modifier = Modifier.height(1.dp))
                     }
                 }
@@ -370,19 +451,74 @@ private fun WidgetSlot(
                 Column(
                     modifier = Modifier
                         .fillMaxSize()
-                        .clickable { onOpenChargingPanel() },
+                        .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                            onOpenChargingPanel()
+                        },
                     verticalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text("BATTERY · TAP FOR GRAPH", color = accentColor, fontSize = 12.sp, letterSpacing = 1.4.sp, fontWeight = FontWeight.Bold)
-                    Column {
-                        Text("${telemetry.percent}%", color = LumeColors.TextPrimary, fontSize = 52.sp, fontWeight = FontWeight.Bold)
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(end = LumeTouch.CompactTarget),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                    ) {
+                        Text(
+                            text = "BATTERY",
+                            color = accentColor,
+                            fontSize = 11.5.sp,
+                            letterSpacing = 1.4.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        if (telemetry.isOverheating) {
+                            LumeStatusBadge(
+                                text = "HOT",
+                                fgColor = LumeColors.DangerRed,
+                                bgColor = LumeColors.DangerRedBg
+                            )
+                        }
+                    }
+                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                        Text(
+                            text = "${telemetry.percent}%",
+                            color = LumeColors.TextPrimary,
+                            fontSize = 54.sp,
+                            fontWeight = FontWeight.Bold,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
                         Text(
                             text = String.format(Locale.US, "%.1f W · %.1f °C", telemetry.watts, telemetry.tempC),
-                            color = if (telemetry.isOverheating) Color(0xFFFF4D4D) else LumeColors.TextSecondary,
-                            fontSize = 16.sp
+                            color = if (telemetry.isOverheating) LumeColors.DangerRed else LumeColors.TextSecondary,
+                            fontSize = 15.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            style = TextStyle(fontFeatureSettings = "tnum")
                         )
                     }
-                    Text(telemetry.chargingLabel, color = accentColor, fontSize = 14.sp)
+                    Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
+                        HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = telemetry.chargingLabel,
+                                color = accentColor,
+                                fontSize = 13.5.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "TAP FOR GRAPH",
+                                color = LumeColors.TextMuted,
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp
+                            )
+                        }
+                    }
                 }
             }
 
@@ -400,13 +536,16 @@ private fun WidgetSlot(
             }
         }
 
-        // Crisp 40dp corner cycle button
+        // Bedside-sized 44dp corner cycle button with haptic feedback
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
-                .size(38.dp)
+                .size(LumeTouch.CompactTarget)
                 .clip(CircleShape)
-                .clickable { onCycle() },
+                .clickable {
+                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                    onCycle()
+                },
             contentAlignment = Alignment.Center
         ) {
             CycleIcon(color = LumeColors.TextMuted, modifier = Modifier.size(18.dp))
@@ -443,29 +582,46 @@ private fun CompactMediaWidget(
         modifier = Modifier.fillMaxSize(),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(
-            text = "NOW PLAYING",
-            color = accentColor,
-            fontSize = 12.sp,
-            letterSpacing = 1.4.sp,
-            fontWeight = FontWeight.Bold
-        )
+        Row(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(end = LumeTouch.CompactTarget),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+        ) {
+            Text(
+                text = "NOW PLAYING",
+                color = accentColor,
+                fontSize = 11.5.sp,
+                letterSpacing = 1.4.sp,
+                fontWeight = FontWeight.Bold
+            )
+            if (!nowPlaying.hasPermission) {
+                LumeStatusBadge(
+                    text = "ACCESS OFF",
+                    fgColor = LumeColors.SetupAmber,
+                    bgColor = LumeColors.SetupAmberBg
+                )
+            }
+        }
 
         Row(
             modifier = Modifier.fillMaxWidth(),
             verticalAlignment = Alignment.CenterVertically
         ) {
+            val artShape = RoundedCornerShape(LumeRadius.Chip)
             Box(
                 modifier = Modifier
                     .size(64.dp)
-                    .clip(RoundedCornerShape(14.dp))
+                    .clip(artShape)
                     .background(LumeColors.ElevatedSurface)
-                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(14.dp)),
+                    .border(1.dp, LumeColors.ElevatedBorder, artShape),
                 contentAlignment = Alignment.Center
             ) {
-                if (nowPlaying.albumArt != null) {
+                val art = nowPlaying.albumArt
+                if (art != null && !art.isRecycled) {
                     Image(
-                        bitmap = nowPlaying.albumArt.asImageBitmap(),
+                        bitmap = art.asImageBitmap(),
                         contentDescription = "Album artwork",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
@@ -477,7 +633,7 @@ private fun CompactMediaWidget(
                 }
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(LumeSpace.Md))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
@@ -499,7 +655,7 @@ private fun CompactMediaWidget(
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
-                Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(LumeSpace.Sm))
                 val frac = if (nowPlaying.durationMs > 0L) {
                     (livePosMs.toFloat() / nowPlaying.durationMs.toFloat()).coerceIn(0f, 1f)
                 } else 0f
@@ -508,9 +664,9 @@ private fun CompactMediaWidget(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(4.dp)
-                        .clip(RoundedCornerShape(99.dp)),
+                        .clip(RoundedCornerShape(LumeRadius.Pill)),
                     color = accentColor,
-                    trackColor = Color(0xFF262632),
+                    trackColor = LumeColors.SwitchUncheckedTrack,
                     strokeCap = StrokeCap.Round
                 )
             }
@@ -523,7 +679,7 @@ private fun CompactMediaWidget(
         ) {
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(LumeTouch.CompactTarget)
                     .clip(CircleShape)
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
@@ -560,7 +716,7 @@ private fun CompactMediaWidget(
 
             Box(
                 modifier = Modifier
-                    .size(44.dp)
+                    .size(LumeTouch.CompactTarget)
                     .clip(CircleShape)
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
@@ -585,7 +741,7 @@ private fun VerticalStackDots(
 ) {
     Column(
         modifier = modifier,
-        verticalArrangement = Arrangement.spacedBy(4.dp),
+        verticalArrangement = Arrangement.spacedBy(LumeSpace.Xs),
         horizontalAlignment = Alignment.CenterHorizontally
     ) {
         for (i in 0 until count) {
@@ -593,8 +749,8 @@ private fun VerticalStackDots(
                 modifier = Modifier
                     .width(3.dp)
                     .height(if (i == selected) 10.dp else 4.dp)
-                    .clip(RoundedCornerShape(99.dp))
-                    .background(if (i == selected) accentColor else Color(0xFF3E3E4C))
+                    .clip(RoundedCornerShape(LumeRadius.Pill))
+                    .background(if (i == selected) accentColor else LumeColors.ElevatedBorder)
             )
         }
     }

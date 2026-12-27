@@ -5,17 +5,17 @@ import android.graphics.Bitmap
 import android.graphics.BitmapFactory
 import android.net.Uri
 import androidx.compose.animation.Crossfade
+import androidx.compose.animation.core.Animatable
+import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
+import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
-import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -27,17 +27,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.alpha
-import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
+import com.personal.standby.ui.components.LumeEmptyStateCard
+import com.personal.standby.ui.components.LumeStatusBadge
 import com.personal.standby.ui.faces.TimeFormatHelper
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeSpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -58,13 +62,25 @@ fun PhotosPage(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black),
+                .background(LumeColors.Background)
+                .padding(LumeSpace.Xxl),
             contentAlignment = Alignment.Center
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("OVERHEAT GUARD (>40°C)", color = Color(0xFFFF4D4D), fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text("Photo slideshow paused to protect AMOLED & battery", color = LumeColors.TextSecondary, fontSize = 14.sp)
+            Column(
+                modifier = Modifier.widthIn(max = 420.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+            ) {
+                LumeStatusBadge(
+                    text = "THERMAL PAUSE",
+                    fgColor = LumeColors.DangerRed,
+                    bgColor = LumeColors.DangerRedBg
+                )
+                LumeEmptyStateCard(
+                    title = "OVERHEAT GUARD (>40°C)",
+                    subtitle = "Photo slideshow paused to protect AMOLED & battery.",
+                    accentColor = LumeColors.DangerRed
+                )
             }
         }
         return
@@ -78,47 +94,35 @@ fun PhotosPage(
         Box(
             modifier = modifier
                 .fillMaxSize()
-                .background(Color.Black)
-                .padding(28.dp),
+                .background(LumeColors.Background)
+                .padding(LumeSpace.Xxl),
             contentAlignment = Alignment.Center
         ) {
             Column(
+                modifier = Modifier.widthIn(max = 420.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(22.dp))
-                    .background(LumeColors.CardSurface)
-                    .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(22.dp))
-                    .padding(horizontal = 28.dp, vertical = 22.dp)
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
             ) {
-                Text(
-                    text = "LOCK-SCREEN PRIVACY",
-                    color = accentColor,
-                    fontSize = 11.sp,
-                    letterSpacing = 1.4.sp,
-                    fontWeight = FontWeight.Bold
+                LumeStatusBadge(
+                    text = "PRIVATE",
+                    fgColor = LumeColors.SetupAmber,
+                    bgColor = LumeColors.SetupAmberBg
                 )
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    text = "Photos Hidden",
-                    color = LumeColors.TextPrimary,
-                    fontSize = 22.sp,
-                    fontWeight = FontWeight.Bold
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Unlock device to view your slideshow",
-                    color = LumeColors.TextSecondary,
-                    fontSize = 14.sp
+                LumeEmptyStateCard(
+                    title = "LOCK-SCREEN PRIVACY",
+                    subtitle = "Photos hidden — unlock device to view your slideshow.",
+                    accentColor = accentColor
                 )
             }
             Text(
                 text = timeLabel,
-                color = LumeColors.TextSecondary,
+                color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextSecondary,
                 fontSize = 36.sp,
                 fontWeight = FontWeight.Bold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(12.dp)
+                    .padding(LumeSpace.Md)
             )
         }
         return
@@ -128,19 +132,24 @@ fun PhotosPage(
     var currentIndex by remember { mutableIntStateOf(0) }
     var currentBitmap by remember { mutableStateOf<Bitmap?>(null) }
 
+    val kenBurnsScale = remember { Animatable(1.0f) }
+    val kenBurnsDrift = remember { Animatable(0f) }
+
     LaunchedEffect(folderTreeUri) {
         if (folderTreeUri.isBlank()) {
             imageUris = emptyList()
             return@LaunchedEffect
         }
         imageUris = withContext(Dispatchers.IO) {
-            runCatching {
+            try {
                 val tree = DocumentFile.fromTreeUri(context, Uri.parse(folderTreeUri))
                 tree?.listFiles()
                     ?.filter { it.isFile && (it.type?.startsWith("image/") == true) }
                     ?.map { it.uri }
                     .orEmpty()
-            }.getOrDefault(emptyList())
+            } catch (_: Exception) {
+                emptyList()
+            }
         }
         currentIndex = 0
     }
@@ -160,56 +169,113 @@ fun PhotosPage(
         }
     }
 
+    LaunchedEffect(currentIndex, currentBitmap, nightModeActive) {
+        if (currentBitmap == null || nightModeActive) {
+            kenBurnsScale.snapTo(1.0f)
+            kenBurnsDrift.snapTo(0f)
+            return@LaunchedEffect
+        }
+        kenBurnsScale.snapTo(1.0f)
+        kenBurnsDrift.snapTo(if (currentIndex % 2 == 0) -12f else 12f)
+        kenBurnsScale.animateTo(
+            targetValue = 1.06f,
+            animationSpec = tween(durationMillis = 12_000, easing = LinearEasing)
+        )
+    }
+
+    LaunchedEffect(currentIndex, currentBitmap, nightModeActive) {
+        if (currentBitmap == null || nightModeActive) return@LaunchedEffect
+        val targetDrift = if (currentIndex % 2 == 0) 12f else -12f
+        kenBurnsDrift.animateTo(
+            targetValue = targetDrift,
+            animationSpec = tween(durationMillis = 12_000, easing = LinearEasing)
+        )
+    }
+
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black),
+            .background(LumeColors.Background),
         contentAlignment = Alignment.Center
     ) {
-        if (currentBitmap != null) {
+        if (currentBitmap != null && currentBitmap?.isRecycled == false) {
             Crossfade(
                 targetState = currentBitmap,
-                animationSpec = tween(durationMillis = 900),
+                animationSpec = tween(durationMillis = 1_000),
                 label = "photoCrossfade"
             ) { bmp ->
-                if (bmp != null) {
+                if (bmp != null && !bmp.isRecycled) {
                     Image(
                         bitmap = bmp.asImageBitmap(),
                         contentDescription = "Slideshow photo",
                         contentScale = ContentScale.Crop,
                         modifier = Modifier
                             .fillMaxSize()
+                            .graphicsLayer {
+                                if (!nightModeActive) {
+                                    scaleX = kenBurnsScale.value
+                                    scaleY = kenBurnsScale.value
+                                    translationX = kenBurnsDrift.value
+                                }
+                            }
                             .alpha(if (nightModeActive) 0.38f else 1f)
                     )
                 }
             }
-            // Subtle top contrast scrim so clock stays legible over bright photos
+            // OLED-safe top/bottom contrast scrim so clock and bottom nav sit cleanly on #000000
             Box(
                 modifier = Modifier
                     .fillMaxSize()
                     .background(
                         Brush.verticalGradient(
-                            colors = listOf(Color(0x88000000), Color.Transparent, Color.Transparent)
+                            0.0f to Color(0x99000000),
+                            0.28f to Color.Transparent,
+                            0.74f to Color.Transparent,
+                            1.0f to Color(0xB3000000)
+                        )
+                    )
+            )
+            // Subtle radial edge vignette to blend photos into true-black OLED bezels
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .background(
+                        Brush.radialGradient(
+                            colors = listOf(Color.Transparent, Color.Transparent, Color(0x70000000))
                         )
                     )
             )
             Text(
                 text = timeLabel,
-                color = if (nightModeActive) LumeColors.NightCrimson else Color.White,
+                color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextPrimary,
                 fontSize = 44.sp,
                 fontWeight = FontWeight.Bold,
+                style = TextStyle(fontFeatureSettings = "tnum"),
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(24.dp)
+                    .padding(LumeSpace.Xxl)
             )
         } else {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Photos Slideshow", color = accentColor, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(6.dp))
-                Text(
-                    text = if (folderTreeUri.isBlank()) "Choose a photo folder in Lume Settings" else "No images found in selected folder",
-                    color = LumeColors.TextSecondary,
-                    fontSize = 15.sp
+            Column(
+                modifier = Modifier
+                    .widthIn(max = 420.dp)
+                    .padding(LumeSpace.Xxl),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+            ) {
+                LumeStatusBadge(
+                    text = if (folderTreeUri.isBlank()) "NO FOLDER" else "EMPTY FOLDER",
+                    fgColor = LumeColors.TextSecondary,
+                    bgColor = LumeColors.ElevatedSurface
+                )
+                LumeEmptyStateCard(
+                    title = "PHOTOS SLIDESHOW",
+                    subtitle = if (folderTreeUri.isBlank()) {
+                        "Choose a photo folder in Lume Settings to start your bedside slideshow."
+                    } else {
+                        "No images found in the selected folder."
+                    },
+                    accentColor = accentColor
                 )
             }
         }
@@ -217,16 +283,24 @@ fun PhotosPage(
 }
 
 private fun decodeSampledBitmap(context: Context, uri: Uri, reqW: Int, reqH: Int): Bitmap? =
-    runCatching {
+    try {
         val bounds = BitmapFactory.Options().apply { inJustDecodeBounds = true }
         context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, bounds) }
         if (bounds.outWidth <= 0 || bounds.outHeight <= 0 || bounds.outWidth > 16384 || bounds.outHeight > 16384) {
-            return null
+            null
+        } else {
+            var inSample = 1
+            while (bounds.outWidth / inSample > reqW * 2 || bounds.outHeight / inSample > reqH * 2) {
+                inSample *= 2
+            }
+            val opts = BitmapFactory.Options().apply {
+                inSampleSize = inSample
+                inPreferredConfig = Bitmap.Config.ARGB_8888
+            }
+            context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
         }
-        var inSample = 1
-        while (bounds.outWidth / inSample > reqW * 2 || bounds.outHeight / inSample > reqH * 2) {
-            inSample *= 2
-        }
-        val opts = BitmapFactory.Options().apply { inSampleSize = inSample }
-        context.contentResolver.openInputStream(uri)?.use { BitmapFactory.decodeStream(it, null, opts) }
-    }.getOrNull()
+    } catch (_: Exception) {
+        null
+    } catch (_: OutOfMemoryError) {
+        null
+    }

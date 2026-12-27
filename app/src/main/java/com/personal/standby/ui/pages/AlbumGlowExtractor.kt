@@ -64,15 +64,38 @@ object AlbumGlowExtractor {
     }
 
     fun extractFromBitmap(bitmap: Bitmap?): Long {
-        if (bitmap == null || bitmap.width <= 0 || bitmap.height <= 0) return 0xFF000000L
-        return runCatching {
+        if (bitmap == null || bitmap.isRecycled || bitmap.width <= 0 || bitmap.height <= 0) {
+            return 0xFF000000L
+        }
+        var scaled: Bitmap? = null
+        var readable: Bitmap? = null
+        return try {
             val sampleW = 16
             val sampleH = 16
-            val scaled = Bitmap.createScaledBitmap(bitmap, sampleW, sampleH, true)
-            val pixels = IntArray(sampleW * sampleH)
-            scaled.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
-            if (scaled != bitmap) scaled.recycle()
-            extractMutedGlowArgb(pixels)
-        }.getOrDefault(0xFF000000L)
+            scaled = Bitmap.createScaledBitmap(bitmap, sampleW, sampleH, true)
+            readable = if (scaled.config == Bitmap.Config.HARDWARE) {
+                scaled.copy(Bitmap.Config.ARGB_8888, false)
+            } else {
+                scaled
+            }
+            if (readable == null || readable.isRecycled) {
+                0xFF000000L
+            } else {
+                val pixels = IntArray(sampleW * sampleH)
+                readable.getPixels(pixels, 0, sampleW, 0, 0, sampleW, sampleH)
+                extractMutedGlowArgb(pixels)
+            }
+        } catch (_: Exception) {
+            0xFF000000L
+        } catch (_: OutOfMemoryError) {
+            0xFF000000L
+        } finally {
+            if (readable != null && readable !== scaled && readable !== bitmap && !readable.isRecycled) {
+                readable.recycle()
+            }
+            if (scaled != null && scaled !== bitmap && !scaled.isRecycled) {
+                scaled.recycle()
+            }
+        }
     }
 }

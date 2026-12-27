@@ -7,6 +7,6 @@
 
     <style name="Theme.StandBy.Fullscreen" parent="Theme.StandBy">
         <item name="android:windowFullscreen">true</item>
-        <item name="android:windowLayoutInDisplayCutoutMode">shortEdges</item>
+        <item name="android:windowLayoutInDisplayCutoutMode">always</item>
     </style>
 </resources>

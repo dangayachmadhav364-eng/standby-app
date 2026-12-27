@@ -1,8 +1,11 @@
 package com.personal.standby.ui.faces
 
+import android.graphics.Paint
+import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
@@ -18,17 +21,22 @@ import androidx.compose.runtime.remember
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
-import com.personal.standby.prefs.BeatMode
+import androidx.compose.ui.graphics.Path
 import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
+import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.personal.standby.prefs.BeatMode
+import com.personal.standby.ui.theme.LumeColors
 import java.text.SimpleDateFormat
 import java.util.Date
-import java.util.Locale
 import kotlin.math.PI
 import kotlin.math.cos
 import kotlin.math.min
@@ -42,11 +50,12 @@ fun ClassicAnalogFace(
     minuteEpoch: Long,
     modifier: Modifier = Modifier
 ) {
-    val dayFormat = remember { SimpleDateFormat("EEEE", Locale.getDefault()) }
-    val dateFormat = remember { SimpleDateFormat("d MMM", Locale.getDefault()) }
+    val locale = LocalLocale.current.platformLocale
+    val dayFormat = remember(locale) { SimpleDateFormat("EEEE", locale) }
+    val dateFormat = remember(locale) { SimpleDateFormat("d MMM", locale) }
     val dateObj = remember(minuteEpoch) { Date(minuteEpoch * 60_000L) }
-    val dayLabel = remember(dateObj) { dayFormat.format(dateObj).uppercase(Locale.getDefault()) }
-    val dateLabel = remember(dateObj) { dateFormat.format(dateObj) }
+    val dayLabel = remember(dateObj, locale) { dayFormat.format(dateObj).uppercase(locale) }
+    val dateLabel = remember(dateObj, locale) { dateFormat.format(dateObj) }
 
     BoxWithConstraints(
         modifier = modifier
@@ -57,9 +66,9 @@ fun ClassicAnalogFace(
     ) {
         val isLandscape = maxWidth > maxHeight
         val dialSize: Dp = if (isLandscape) {
-            min(maxHeight.value * 0.86f, maxWidth.value * 0.48f).dp
+            min(maxHeight.value * 0.88f, maxWidth.value * 0.50f).dp
         } else {
-            min(maxWidth.value * 0.82f, maxHeight.value * 0.52f).dp
+            min(maxWidth.value * 0.84f, maxHeight.value * 0.54f).dp
         }
 
         if (isLandscape) {
@@ -70,9 +79,28 @@ fun ClassicAnalogFace(
                 ClassicDialCanvas(accentColor, beatMode, timeMillisProvider, Modifier.size(dialSize))
                 Spacer(modifier = Modifier.width(44.dp))
                 Column(horizontalAlignment = Alignment.Start) {
-                    Text(dayLabel, color = accentColor, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(dateLabel, color = Color(0xFFEAEAEA), fontSize = 36.sp, fontWeight = FontWeight.Light)
+                    Text(
+                        text = dayLabel,
+                        color = accentColor,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.4.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(28.dp)
+                            .height(1.5.dp)
+                            .background(accentColor.copy(alpha = 0.55f))
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = dateLabel,
+                        color = LumeColors.TextPrimary,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-0.5).sp
+                    )
                 }
             }
         } else {
@@ -83,13 +111,83 @@ fun ClassicAnalogFace(
                 ClassicDialCanvas(accentColor, beatMode, timeMillisProvider, Modifier.size(dialSize))
                 Spacer(modifier = Modifier.height(28.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                    Text(dayLabel, color = accentColor, fontSize = 18.sp, fontWeight = FontWeight.SemiBold, letterSpacing = 2.sp)
-                    Spacer(modifier = Modifier.height(4.dp))
-                    Text(dateLabel, color = Color(0xFFEAEAEA), fontSize = 36.sp, fontWeight = FontWeight.Light)
+                    Text(
+                        text = dayLabel,
+                        color = accentColor,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 2.4.sp
+                    )
+                    Spacer(modifier = Modifier.height(6.dp))
+                    Box(
+                        modifier = Modifier
+                            .width(28.dp)
+                            .height(1.5.dp)
+                            .background(accentColor.copy(alpha = 0.55f))
+                    )
+                    Spacer(modifier = Modifier.height(8.dp))
+                    Text(
+                        text = dateLabel,
+                        color = LumeColors.TextPrimary,
+                        fontSize = 36.sp,
+                        fontWeight = FontWeight.Light,
+                        letterSpacing = (-0.5).sp
+                    )
                 }
             }
         }
     }
+}
+
+private fun DrawScope.drawClassicDauphineHand(
+    center: Offset,
+    angleRad: Double,
+    length: Float,
+    tailLength: Float,
+    baseHalfWidth: Float,
+    bodyColor: Color,
+    lumeColor: Color,
+    shadowPath: Path,
+    handPath: Path
+) {
+    val dx = cos(angleRad).toFloat()
+    val dy = sin(angleRad).toFloat()
+    val tx = -dy
+    val ty = dx
+
+    val tip = Offset(center.x + dx * length, center.y + dy * length)
+    val shoulder = Offset(center.x + dx * (length * 0.76f), center.y + dy * (length * 0.76f))
+    val tail = Offset(center.x - dx * tailLength, center.y - dy * tailLength)
+
+    val sOx = 2.2f
+    val sOy = 3.2f
+    shadowPath.reset()
+    shadowPath.moveTo(tip.x + sOx, tip.y + sOy)
+    shadowPath.lineTo(shoulder.x + tx * (baseHalfWidth * 0.72f) + sOx, shoulder.y + ty * (baseHalfWidth * 0.72f) + sOy)
+    shadowPath.lineTo(tail.x + tx * (baseHalfWidth * 0.70f) + sOx, tail.y + ty * (baseHalfWidth * 0.70f) + sOy)
+    shadowPath.lineTo(tail.x - tx * (baseHalfWidth * 0.70f) + sOx, tail.y - ty * (baseHalfWidth * 0.70f) + sOy)
+    shadowPath.lineTo(shoulder.x - tx * (baseHalfWidth * 0.72f) + sOx, shoulder.y - ty * (baseHalfWidth * 0.72f) + sOy)
+    shadowPath.close()
+    drawPath(shadowPath, color = Color.Black.copy(alpha = 0.45f))
+
+    handPath.reset()
+    handPath.moveTo(tip.x, tip.y)
+    handPath.lineTo(shoulder.x + tx * (baseHalfWidth * 0.72f), shoulder.y + ty * (baseHalfWidth * 0.72f))
+    handPath.lineTo(center.x + tx * baseHalfWidth, center.y + ty * baseHalfWidth)
+    handPath.lineTo(tail.x + tx * (baseHalfWidth * 0.58f), tail.y + ty * (baseHalfWidth * 0.58f))
+    handPath.lineTo(tail.x - tx * (baseHalfWidth * 0.58f), tail.y - ty * (baseHalfWidth * 0.58f))
+    handPath.lineTo(center.x - tx * baseHalfWidth, center.y - ty * baseHalfWidth)
+    handPath.lineTo(shoulder.x - tx * (baseHalfWidth * 0.72f), shoulder.y - ty * (baseHalfWidth * 0.72f))
+    handPath.close()
+    drawPath(handPath, color = bodyColor)
+
+    drawLine(
+        color = lumeColor,
+        start = Offset(center.x + dx * (length * 0.14f), center.y + dy * (length * 0.14f)),
+        end = Offset(center.x + dx * (length * 0.72f), center.y + dy * (length * 0.72f)),
+        strokeWidth = (baseHalfWidth * 0.80f).coerceAtLeast(1.8f),
+        cap = StrokeCap.Round
+    )
 }
 
 @Composable
@@ -99,76 +197,202 @@ private fun ClassicDialCanvas(
     timeMillisProvider: () -> Long,
     modifier: Modifier = Modifier
 ) {
+    val shadowPath = remember { Path() }
+    val handPath = remember { Path() }
+    val brandPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.rgb(238, 240, 248)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.24f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.BOLD)
+        }
+    }
+    val subBrandPaint = remember {
+        Paint().apply {
+            isAntiAlias = true
+            color = android.graphics.Color.rgb(148, 152, 168)
+            textAlign = Paint.Align.CENTER
+            letterSpacing = 0.16f
+            typeface = Typeface.create(Typeface.SANS_SERIF, Typeface.NORMAL)
+        }
+    }
+
     Canvas(modifier = modifier) {
         // Animation time read strictly in draw phase — zero recomposition per frame
         val angles = computeAnalogAngles(timeMillisProvider(), beatMode)
-        val radius = size.minDimension / 2f
+        val outerR = size.minDimension * 0.485f
+        val dialR = outerR * 0.945f
         val center = Offset(size.width / 2f, size.height / 2f)
 
+        // Subtle radial sunburst dial fading toward OLED black rim
         drawCircle(
-            color = Color(0xFF1F1F1F),
-            radius = radius * 0.98f,
-            center = center,
-            style = Stroke(width = radius * 0.015f)
+            brush = Brush.radialGradient(
+                colors = listOf(Color(0xFF181A24), Color(0xFF0C0D12), Color(0xFF040406)),
+                center = Offset(center.x, center.y - dialR * 0.12f),
+                radius = dialR * 1.12f
+            ),
+            radius = outerR,
+            center = center
         )
 
+        // Chamfered metallic bezel rim & stepped chapter ring
+        drawCircle(
+            color = Color(0xFF474B5C),
+            radius = outerR,
+            center = center,
+            style = Stroke(width = (outerR * 0.016f).coerceAtLeast(1.6f))
+        )
+        drawCircle(
+            color = Color(0xFF282B38),
+            radius = dialR * 0.985f,
+            center = center,
+            style = Stroke(width = (dialR * 0.009f).coerceAtLeast(1f))
+        )
+        drawCircle(
+            color = Color(0xFF1E202B),
+            radius = dialR * 0.875f,
+            center = center,
+            style = Stroke(width = (dialR * 0.007f).coerceAtLeast(0.8f))
+        )
+
+        // 60-tick precision minute chapter ring
         for (i in 0 until 60) {
             val angleRad = (i * 6.0 - 90.0) * (PI / 180.0)
-            val isQuarter = i % 15 == 0
             val isHour = i % 5 == 0
-            val outerR = radius * 0.92f
-            val innerR = when {
-                isQuarter -> radius * 0.76f
-                isHour -> radius * 0.80f
-                else -> radius * 0.87f
-            }
-            val stroke = when {
-                isQuarter -> radius * 0.032f
-                isHour -> radius * 0.022f
-                else -> radius * 0.010f
-            }
-            val color = when {
-                isQuarter -> Color.White
-                isHour -> Color(0xFFD0D0D0)
-                else -> Color(0xFF555555)
-            }
+            val outerTick = dialR * 0.965f
+            val innerTick = if (isHour) dialR * 0.895f else dialR * 0.920f
             drawLine(
-                color = color,
-                start = Offset(center.x + (innerR * cos(angleRad)).toFloat(), center.y + (innerR * sin(angleRad)).toFloat()),
-                end = Offset(center.x + (outerR * cos(angleRad)).toFloat(), center.y + (outerR * sin(angleRad)).toFloat()),
-                strokeWidth = stroke,
-                cap = StrokeCap.Round
+                color = if (isHour) Color(0xFFE8EAF2) else Color(0xFF5D6173),
+                start = Offset(
+                    center.x + (innerTick * cos(angleRad)).toFloat(),
+                    center.y + (innerTick * sin(angleRad)).toFloat()
+                ),
+                end = Offset(
+                    center.x + (outerTick * cos(angleRad)).toFloat(),
+                    center.y + (outerTick * sin(angleRad)).toFloat()
+                ),
+                strokeWidth = (dialR * if (isHour) 0.016f else 0.007f).coerceAtLeast(if (isHour) 1.5f else 0.8f),
+                cap = StrokeCap.Butt
             )
         }
 
+        // Applied beveled baton hour indices + luminous pips
+        for (h in 0 until 12) {
+            val angleRad = (h * 30.0 - 90.0) * (PI / 180.0)
+            val dx = cos(angleRad).toFloat()
+            val dy = sin(angleRad).toFloat()
+            val tx = -dy
+            val ty = dx
+            val isQuarter = h % 3 == 0
+            val outerIdx = dialR * 0.865f
+            val innerIdx = if (isQuarter) dialR * 0.69f else dialR * 0.725f
+
+            drawCircle(
+                color = if (h == 0) accentColor else Color(0xFFDDE2F0),
+                radius = (dialR * if (h == 0) 0.020f else 0.012f).coerceAtLeast(1.5f),
+                center = Offset(center.x + dx * (dialR * 0.93f), center.y + dy * (dialR * 0.93f))
+            )
+
+            if (h == 0) {
+                val spread = dialR * 0.028f
+                for (sign in listOf(-1f, 1f)) {
+                    val ox = tx * spread * sign
+                    val oy = ty * spread * sign
+                    drawLine(
+                        color = Color(0xFF565A6D),
+                        start = Offset(center.x + dx * innerIdx + ox, center.y + dy * innerIdx + oy),
+                        end = Offset(center.x + dx * outerIdx + ox, center.y + dy * outerIdx + oy),
+                        strokeWidth = (dialR * 0.034f).coerceAtLeast(3f),
+                        cap = StrokeCap.Butt
+                    )
+                    drawLine(
+                        color = Color(0xFFF6F7FC),
+                        start = Offset(center.x + dx * (innerIdx + dialR * 0.015f) + ox, center.y + dy * (innerIdx + dialR * 0.015f) + oy),
+                        end = Offset(center.x + dx * (outerIdx - dialR * 0.015f) + ox, center.y + dy * (outerIdx - dialR * 0.015f) + oy),
+                        strokeWidth = (dialR * 0.018f).coerceAtLeast(1.6f),
+                        cap = StrokeCap.Butt
+                    )
+                }
+            } else {
+                drawLine(
+                    color = Color(0xFF505466),
+                    start = Offset(center.x + dx * innerIdx, center.y + dy * innerIdx),
+                    end = Offset(center.x + dx * outerIdx, center.y + dy * outerIdx),
+                    strokeWidth = (dialR * if (isQuarter) 0.038f else 0.030f).coerceAtLeast(2.6f),
+                    cap = StrokeCap.Butt
+                )
+                drawLine(
+                    color = if (isQuarter) Color(0xFFF6F7FC) else Color(0xFFE6E8F2),
+                    start = Offset(center.x + dx * (innerIdx + dialR * 0.014f), center.y + dy * (innerIdx + dialR * 0.014f)),
+                    end = Offset(center.x + dx * (outerIdx - dialR * 0.014f), center.y + dy * (outerIdx - dialR * 0.014f)),
+                    strokeWidth = (dialR * if (isQuarter) 0.020f else 0.015f).coerceAtLeast(1.5f),
+                    cap = StrokeCap.Butt
+                )
+            }
+        }
+
+        // Horological dial signature
+        brandPaint.textSize = (dialR * 0.088f).coerceAtLeast(10f)
+        subBrandPaint.textSize = (dialR * 0.044f).coerceAtLeast(7.5f)
+        drawContext.canvas.nativeCanvas.drawText("LUME", center.x, center.y - dialR * 0.36f, brandPaint)
+        drawContext.canvas.nativeCanvas.drawText("AUTOMATIC", center.x, center.y - dialR * 0.275f, subBrandPaint)
+        drawContext.canvas.nativeCanvas.drawText("CHRONOMETER", center.x, center.y + dialR * 0.36f, subBrandPaint)
+
+        // Faceted dauphine hour & minute hands
         val hRad = (angles.hours * 30.0 - 90.0) * (PI / 180.0)
-        drawLine(
-            color = Color(0xFFF5F5F5),
-            start = Offset(center.x - (radius * 0.12f * cos(hRad)).toFloat(), center.y - (radius * 0.12f * sin(hRad)).toFloat()),
-            end = Offset(center.x + (radius * 0.50f * cos(hRad)).toFloat(), center.y + (radius * 0.50f * sin(hRad)).toFloat()),
-            strokeWidth = radius * 0.048f,
-            cap = StrokeCap.Round
+        drawClassicDauphineHand(
+            center = center,
+            angleRad = hRad,
+            length = dialR * 0.54f,
+            tailLength = dialR * 0.13f,
+            baseHalfWidth = dialR * 0.036f,
+            bodyColor = Color(0xFFB8BCCB),
+            lumeColor = Color(0xFFFFFFFF),
+            shadowPath = shadowPath,
+            handPath = handPath
         )
 
         val mRad = (angles.minutes * 6.0 - 90.0) * (PI / 180.0)
-        drawLine(
-            color = Color.White,
-            start = Offset(center.x - (radius * 0.14f * cos(mRad)).toFloat(), center.y - (radius * 0.14f * sin(mRad)).toFloat()),
-            end = Offset(center.x + (radius * 0.74f * cos(mRad)).toFloat(), center.y + (radius * 0.74f * sin(mRad)).toFloat()),
-            strokeWidth = radius * 0.032f,
-            cap = StrokeCap.Round
+        drawClassicDauphineHand(
+            center = center,
+            angleRad = mRad,
+            length = dialR * 0.80f,
+            tailLength = dialR * 0.15f,
+            baseHalfWidth = dialR * 0.026f,
+            bodyColor = Color(0xFFC8CCD9),
+            lumeColor = Color(0xFFFFFFFF),
+            shadowPath = shadowPath,
+            handPath = handPath
         )
 
+        // Counterweighted sweep second hand
         val sRad = (angles.seconds * 6.0 - 90.0) * (PI / 180.0)
+        val sDx = cos(sRad).toFloat()
+        val sDy = sin(sRad).toFloat()
+        val counterCenter = Offset(center.x - sDx * dialR * 0.18f, center.y - sDy * dialR * 0.18f)
         drawLine(
             color = accentColor,
-            start = Offset(center.x - (radius * 0.22f * cos(sRad)).toFloat(), center.y - (radius * 0.22f * sin(sRad)).toFloat()),
-            end = Offset(center.x + (radius * 0.84f * cos(sRad)).toFloat(), center.y + (radius * 0.84f * sin(sRad)).toFloat()),
-            strokeWidth = radius * 0.015f,
+            start = Offset(center.x - sDx * dialR * 0.24f, center.y - sDy * dialR * 0.24f),
+            end = Offset(center.x + sDx * dialR * 0.88f, center.y + sDy * dialR * 0.88f),
+            strokeWidth = (dialR * 0.014f).coerceAtLeast(1.6f),
             cap = StrokeCap.Round
         )
+        drawCircle(
+            color = accentColor,
+            radius = (dialR * 0.034f).coerceAtLeast(3f),
+            center = counterCenter,
+            style = Stroke(width = (dialR * 0.013f).coerceAtLeast(1.4f))
+        )
+        drawCircle(
+            color = Color.White,
+            radius = (dialR * 0.012f).coerceAtLeast(1.3f),
+            center = Offset(center.x + sDx * dialR * 0.72f, center.y + sDy * dialR * 0.72f)
+        )
 
-        drawCircle(color = accentColor, radius = radius * 0.045f, center = center)
-        drawCircle(color = Color.Black, radius = radius * 0.018f, center = center)
+        // Multi-layer central metallic pinion cap
+        drawCircle(color = Color(0xFF424656), radius = dialR * 0.054f, center = center)
+        drawCircle(color = accentColor, radius = dialR * 0.038f, center = center)
+        drawCircle(color = Color(0xFF0A0B0F), radius = dialR * 0.015f, center = center)
     }
 }

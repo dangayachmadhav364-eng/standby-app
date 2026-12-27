@@ -2,29 +2,23 @@
 -keepattributes SourceFile,LineNumberTable
 -renamesourcefileattribute SourceFile
 
-# Keep all Android manifest-declared components
--keep class com.personal.standby.ui.SettingsActivity { *; }
--keep class com.personal.standby.ui.LumeActivity { *; }
--keep class com.personal.standby.dream.StandByDreamService { *; }
--keep class com.personal.standby.overlay.LumeOverlayService { *; }
--keep class com.personal.standby.tile.LumeTileService { *; }
--keep class com.personal.standby.media.StandByNotificationListenerService { *; }
--keep class com.personal.standby.charging.ChargingJobService { *; }
--keep class com.personal.standby.charging.DismissReceiver { *; }
--keep class com.personal.standby.charging.LockScreenActivateReceiver { *; }
--keep class com.personal.standby.widget.LiveClockWidgetProvider { *; }
--keep class com.personal.standby.alarm.AlarmRingingService { *; }
--keep class com.personal.standby.alarm.AlarmReceiver { *; }
--keep class com.personal.standby.alarm.BootReceiver { *; }
+# Keep all Android manifest-declared components (constructors only; R8 optimizes internals)
+-keep class com.personal.standby.ui.SettingsActivity { <init>(); }
+-keep class com.personal.standby.ui.LumeActivity { <init>(); }
+-keep class com.personal.standby.dream.StandByDreamService { <init>(); }
+-keep class com.personal.standby.overlay.LumeOverlayService { <init>(); }
+-keep class com.personal.standby.tile.LumeTileService { <init>(); }
+-keep class com.personal.standby.media.StandByNotificationListenerService { <init>(); }
+-keep class com.personal.standby.charging.ChargingJobService { <init>(); }
+-keep class com.personal.standby.charging.DismissReceiver { <init>(); }
+-keep class com.personal.standby.charging.LockScreenActivateReceiver { <init>(); }
+-keep class com.personal.standby.widget.LiveClockWidgetProvider { <init>(); }
+-keep class com.personal.standby.alarm.AlarmRingingService { <init>(); }
+-keep class com.personal.standby.alarm.AlarmReceiver { <init>(); }
+-keep class com.personal.standby.alarm.BootReceiver { <init>(); }
 
 # Keep enums persisted by name in DataStore
 -keepclassmembers enum com.personal.standby.prefs.** {
-    public static **[] values();
-    public static ** valueOf(java.lang.String);
-}
-
-# Keep enum names used in runtime state / policy helpers
--keepclassmembers enum com.personal.standby.ui.faces.** {
     public static **[] values();
     public static ** valueOf(java.lang.String);
 }

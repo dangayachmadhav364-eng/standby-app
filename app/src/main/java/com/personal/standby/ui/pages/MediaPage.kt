@@ -1,6 +1,9 @@
 package com.personal.standby.ui.pages
 
 import android.os.SystemClock
+import androidx.compose.animation.Crossfade
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -14,16 +17,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
-import androidx.compose.animation.animateColorAsState
-import androidx.compose.animation.core.tween
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
@@ -40,6 +43,7 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
@@ -47,12 +51,17 @@ import androidx.compose.ui.unit.sp
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
 import com.personal.standby.media.SleepTimerManager
+import com.personal.standby.ui.components.LumeEmptyStateCard
+import com.personal.standby.ui.components.LumeStatusBadge
 import com.personal.standby.ui.components.MusicPlaceholderIcon
 import com.personal.standby.ui.components.PauseIcon
 import com.personal.standby.ui.components.PlayIcon
 import com.personal.standby.ui.components.SkipNextIcon
 import com.personal.standby.ui.components.SkipPreviousIcon
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeRadius
+import com.personal.standby.ui.theme.LumeSpace
+import com.personal.standby.ui.theme.LumeTouch
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
@@ -83,7 +92,13 @@ fun MediaPage(
     }
     var extractedGlow by remember { mutableLongStateOf(0xFF000000L) }
     LaunchedEffect(nowPlaying.albumArt, ambientGlowEnabled, nightModeActive, isOverheating) {
-        extractedGlow = if (!ambientGlowEnabled || nightModeActive || isOverheating || nowPlaying.albumArt == null) {
+        extractedGlow = if (
+            !ambientGlowEnabled ||
+            nightModeActive ||
+            isOverheating ||
+            nowPlaying.albumArt == null ||
+            nowPlaying.albumArt.isRecycled
+        ) {
             0xFF000000L
         } else {
             withContext(Dispatchers.Default) {
@@ -93,7 +108,7 @@ fun MediaPage(
     }
     val glowColor by animateColorAsState(
         targetValue = Color(extractedGlow),
-        animationSpec = tween(durationMillis = 600),
+        animationSpec = tween(durationMillis = 700),
         label = "albumGlow"
     )
 
@@ -116,58 +131,100 @@ fun MediaPage(
             .fillMaxSize()
             .background(
                 Brush.radialGradient(
-                    colors = listOf(glowColor, Color.Black)
+                    colors = listOf(
+                        glowColor,
+                        glowColor.copy(alpha = 0.28f),
+                        LumeColors.Background
+                    )
                 )
             )
-            .padding(start = 28.dp, top = 20.dp, end = 28.dp, bottom = 56.dp),
+            .padding(
+                start = LumeSpace.Xxl + LumeSpace.Xs,
+                top = LumeSpace.Xl,
+                end = LumeSpace.Xxl + LumeSpace.Xs,
+                bottom = 56.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         if (!nowPlaying.hasPermission) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                Text("Notification Access Required", color = accentColor, fontSize = 22.sp, fontWeight = FontWeight.Bold)
-                Spacer(modifier = Modifier.height(8.dp))
-                Text(
-                    "Open Lume Settings and grant Notification Access so album art and media controls work here.",
-                    color = LumeColors.TextSecondary,
-                    fontSize = 15.sp
+            Column(
+                modifier = Modifier.widthIn(max = 440.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+            ) {
+                LumeStatusBadge(
+                    text = "SETUP REQUIRED",
+                    fgColor = LumeColors.SetupAmber,
+                    bgColor = LumeColors.SetupAmberBg
+                )
+                LumeEmptyStateCard(
+                    title = "NOTIFICATION ACCESS REQUIRED",
+                    subtitle = "Open Lume Settings and grant Notification Access so album art and media controls work here.",
+                    accentColor = LumeColors.SetupAmber
                 )
             }
             return@BoxWithConstraints
         }
 
         if (!nowPlaying.hasActiveSession) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(64.dp))
-                Spacer(modifier = Modifier.height(10.dp))
-                Text("Nothing Playing", color = LumeColors.TextPrimary, fontSize = 24.sp, fontWeight = FontWeight.SemiBold)
-                Text("Start Spotify, Apple Music, or any player", color = LumeColors.TextMuted, fontSize = 15.sp)
+            Column(
+                modifier = Modifier.widthIn(max = 420.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
+            ) {
+                Box(
+                    modifier = Modifier
+                        .size(76.dp)
+                        .clip(CircleShape)
+                        .background(LumeColors.CardSurface)
+                        .border(1.dp, LumeColors.CardBorder, CircleShape),
+                    contentAlignment = Alignment.Center
+                ) {
+                    MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(38.dp))
+                }
+                LumeEmptyStateCard(
+                    title = "NOTHING PLAYING",
+                    subtitle = "Start Spotify, Apple Music, or any player to see artwork and controls.",
+                    accentColor = accentColor
+                )
             }
             return@BoxWithConstraints
         }
 
         val isLandscape = maxWidth > maxHeight
-        val artSize = if (isLandscape) (maxHeight.value * 0.62f).coerceIn(132f, 204f).dp else 172.dp
+        val artSize = if (isLandscape) (maxHeight.value * 0.62f).coerceIn(132f, 204f).dp else 184.dp
 
         val artBlock: @Composable () -> Unit = {
             Box(
                 modifier = Modifier
                     .size(artSize)
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(LumeRadius.Card))
                     .background(LumeColors.CardSurface)
-                    .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(22.dp)),
+                    .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Card)),
                 contentAlignment = Alignment.Center
             ) {
-                if (nowPlaying.albumArt != null) {
-                    Image(
-                        bitmap = nowPlaying.albumArt.asImageBitmap(),
-                        contentDescription = "Album art",
-                        contentScale = ContentScale.Crop,
-                        modifier = Modifier
-                            .fillMaxSize()
-                            .alpha(if (nightModeActive) 0.45f else 1f)
-                    )
-                } else {
-                    MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(64.dp))
+                Crossfade(
+                    targetState = nowPlaying.albumArt,
+                    animationSpec = tween(durationMillis = 450),
+                    label = "albumArtCrossfade"
+                ) { art ->
+                    if (art != null && !art.isRecycled) {
+                        Image(
+                            bitmap = art.asImageBitmap(),
+                            contentDescription = "Album art",
+                            contentScale = ContentScale.Crop,
+                            modifier = Modifier
+                                .fillMaxSize()
+                                .alpha(if (nightModeActive) 0.45f else 1f)
+                        )
+                    } else {
+                        Box(
+                            modifier = Modifier.fillMaxSize(),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(64.dp))
+                        }
+                    }
                 }
             }
         }
@@ -175,7 +232,7 @@ fun MediaPage(
         val controlsBlock: @Composable () -> Unit = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -185,32 +242,42 @@ fun MediaPage(
                     Text(
                         text = "NOW PLAYING",
                         color = LumeColors.TextSecondary,
-                        fontSize = 11.sp,
+                        fontSize = 11.5.sp,
                         letterSpacing = 1.4.sp,
                         fontWeight = FontWeight.Bold
                     )
                     val sleepActive = sleepRemainingMs > 0L
-                    Text(
-                        text = if (sleepActive) "SLEEP · ${SleepTimerManager.formatCountdown(sleepRemainingMs)}" else "SLEEP · OFF",
-                        color = if (sleepActive) onAccent else LumeColors.TextSecondary,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
+                    Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(999.dp))
+                            .heightIn(min = 38.dp)
+                            .clip(RoundedCornerShape(LumeRadius.Pill))
                             .background(if (sleepActive) accentColor else LumeColors.ElevatedSurface)
                             .border(
                                 1.dp,
                                 if (sleepActive) accentColor else LumeColors.CardBorder,
-                                RoundedCornerShape(999.dp)
+                                RoundedCornerShape(LumeRadius.Pill)
                             )
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 SleepTimerManager.cycle()
                                 sleepRemainingMs = SleepTimerManager.remainingMillis()
                             }
-                            .padding(horizontal = 12.dp, vertical = 5.dp)
-                    )
+                            .padding(horizontal = 14.dp, vertical = 6.dp),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(
+                            text = if (sleepActive) {
+                                "SLEEP · ${SleepTimerManager.formatCountdown(sleepRemainingMs)}"
+                            } else {
+                                "SLEEP · OFF"
+                            },
+                            color = if (sleepActive) onAccent else LumeColors.TextSecondary,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.sp,
+                            style = TextStyle(fontFeatureSettings = "tnum")
+                        )
+                    }
                 }
                 Text(
                     text = nowPlaying.title,
@@ -225,6 +292,7 @@ fun MediaPage(
                         text = nowPlaying.artist,
                         color = accentColor,
                         fontSize = 16.sp,
+                        fontWeight = FontWeight.Medium,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -241,27 +309,39 @@ fun MediaPage(
                     colors = SliderDefaults.colors(
                         thumbColor = accentColor,
                         activeTrackColor = accentColor,
-                        inactiveTrackColor = Color(0xFF282834)
+                        inactiveTrackColor = LumeColors.SwitchUncheckedTrack
                     )
                 )
                 Row(
                     modifier = Modifier.fillMaxWidth(),
                     horizontalArrangement = Arrangement.SpaceBetween
                 ) {
-                    Text(formatDuration(livePosMs), color = LumeColors.TextMuted, fontSize = 12.sp)
-                    Text(formatDuration(nowPlaying.durationMs), color = LumeColors.TextMuted, fontSize = 12.sp)
+                    Text(
+                        text = formatDuration(livePosMs),
+                        color = LumeColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = formatDuration(nowPlaying.durationMs),
+                        color = LumeColors.TextMuted,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
                 }
 
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(top = 4.dp),
+                        .padding(top = LumeSpace.Xs),
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(LumeTouch.PrimaryCtaHeight)
                             .clip(CircleShape)
                             .background(LumeColors.ElevatedSurface)
                             .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
@@ -274,7 +354,7 @@ fun MediaPage(
                         SkipPreviousIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(24.dp))
                     }
 
-                    Spacer(modifier = Modifier.width(24.dp))
+                    Spacer(modifier = Modifier.width(LumeSpace.Xxl))
 
                     Box(
                         modifier = Modifier
@@ -294,11 +374,11 @@ fun MediaPage(
                         }
                     }
 
-                    Spacer(modifier = Modifier.width(24.dp))
+                    Spacer(modifier = Modifier.width(LumeSpace.Xxl))
 
                     Box(
                         modifier = Modifier
-                            .size(54.dp)
+                            .size(LumeTouch.PrimaryCtaHeight)
                             .clip(CircleShape)
                             .background(LumeColors.ElevatedSurface)
                             .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
@@ -330,7 +410,7 @@ fun MediaPage(
                 verticalArrangement = Arrangement.Center
             ) {
                 artBlock()
-                Spacer(modifier = Modifier.height(20.dp))
+                Spacer(modifier = Modifier.height(LumeSpace.Xl))
                 controlsBlock()
             }
         }

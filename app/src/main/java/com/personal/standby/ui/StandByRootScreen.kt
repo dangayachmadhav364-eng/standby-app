@@ -17,6 +17,7 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.displayCutoutPadding
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -25,6 +26,7 @@ import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.lazy.LazyRow
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.pager.HorizontalPager
@@ -45,13 +47,15 @@ import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
-import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -180,11 +184,15 @@ fun StandByRootScreen(
         animationSpec = tween(durationMillis = 320),
         label = "hudAlpha"
     )
+    val showHud by remember { derivedStateOf { hudAlpha > 0.01f } }
 
-    val nextAlarmLabel = remember(minuteEpoch, settings.alarmsJson, use24Hour) {
-        val ms = AlarmScheduler(context).getNextSystemAlarmMillis()
+    val locale = LocalLocale.current.platformLocale
+    val alarmScheduler = remember(context) { AlarmScheduler(context) }
+    val dayFormatter = remember(locale) { SimpleDateFormat("EEE", locale) }
+    val nextAlarmLabel = remember(minuteEpoch, settings.alarmsJson, use24Hour, alarmScheduler, dayFormatter) {
+        val ms = alarmScheduler.getNextSystemAlarmMillis()
         ms?.let {
-            val day = SimpleDateFormat("EEE", Locale.getDefault()).format(Date(it))
+            val day = dayFormatter.format(Date(it))
             "$day ${TimeFormatHelper.formatShortTime(it, use24Hour)}"
         }
     }
@@ -227,11 +235,16 @@ fun StandByRootScreen(
             shiftIndex = (shiftIndex + 1) % 8
         }
     }
-    val shiftOffsets = remember {
-        listOf(
-            IntOffset(0, 0), IntOffset(4, 3), IntOffset(4, -3), IntOffset(0, -4),
-            IntOffset(-4, -3), IntOffset(-4, 3), IntOffset(-3, 4), IntOffset(3, 4)
-        )
+    val density = LocalDensity.current
+    val shiftOffsets = remember(density) {
+        with(density) {
+            val s4 = 4.dp.roundToPx()
+            val s3 = 3.dp.roundToPx()
+            listOf(
+                IntOffset(0, 0), IntOffset(s4, s3), IntOffset(s4, -s3), IntOffset(0, -s4),
+                IntOffset(-s4, -s3), IntOffset(-s4, s3), IntOffset(-s3, s4), IntOffset(s3, s4)
+            )
+        }
     }
 
     // Sync vertical face pager when preference updates externally (e.g. from Settings)
@@ -319,7 +332,9 @@ fun StandByRootScreen(
                             timeMillisProvider = { frameTimeState.value },
                             minuteEpoch = minuteEpoch,
                             weather = weather,
-                            upcomingEvents = PrivacyRedactor.redactCalendarEvents(upcomingEvents, privacyRedacted),
+                            upcomingEvents = remember(upcomingEvents, privacyRedacted) {
+                                PrivacyRedactor.redactCalendarEvents(upcomingEvents, privacyRedacted)
+                            },
                             privacyRedacted = privacyRedacted,
                             nextAlarmLabel = nextAlarmLabel,
                             telemetry = telemetry,
@@ -379,13 +394,15 @@ fun StandByRootScreen(
         }
 
         // Discreet top-left Dial & Movement Switcher trigger (fades out cleanly after 4s)
-        if (hudAlpha > 0.01f) {
+        if (showHud) {
             Box(
                 modifier = Modifier
                     .align(Alignment.TopStart)
+                    .displayCutoutPadding()
+                    .offset { if (settings.burnInProtectionEnabled) shiftOffsets[shiftIndex] else IntOffset.Zero }
                     .padding(12.dp)
                     .size(44.dp)
-                    .alpha(0.55f * hudAlpha)
+                    .graphicsLayer { alpha = 0.55f * hudAlpha }
                     .clip(CircleShape)
                     .background(LumeColors.ElevatedSurface)
                     .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
@@ -405,8 +422,10 @@ fun StandByRootScreen(
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
+                    .displayCutoutPadding()
+                    .offset { if (settings.burnInProtectionEnabled) shiftOffsets[shiftIndex] else IntOffset.Zero }
                     .padding(bottom = LumeSpace.Sm)
-                    .alpha(hudAlpha),
+                    .graphicsLayer { alpha = hudAlpha },
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
@@ -545,7 +564,9 @@ fun StandByRootScreen(
                             StopwatchCard(
                                 accentColor = accentColor,
                                 compact = false,
-                                modifier = Modifier.fillMaxWidth(0.86f)
+                                modifier = Modifier
+                                    .fillMaxWidth(0.86f)
+                                    .widthIn(max = 640.dp)
                             )
                             LumeSecondaryPillButton(
                                 text = "Done",
@@ -690,6 +711,7 @@ private fun FaceAndColorPickerOverlay(
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
+                .widthIn(max = 760.dp)
                 .clip(RoundedCornerShape(LumeRadius.Overlay))
                 .background(LumeColors.CardSurface)
                 .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(LumeRadius.Overlay))
@@ -791,8 +813,9 @@ private fun FaceAndColorPickerOverlay(
                     }
                 }
 
+                val beatLabels = remember { BeatMode.entries.map { it.displayName } }
                 LumeSegmentedTabs(
-                    labels = BeatMode.entries.map { it.displayName },
+                    labels = beatLabels,
                     selectedIndex = selectedBeat.ordinal,
                     accentColor = activeAccent,
                     onSelect = { idx -> onPickBeat(BeatMode.entries[idx]) },
