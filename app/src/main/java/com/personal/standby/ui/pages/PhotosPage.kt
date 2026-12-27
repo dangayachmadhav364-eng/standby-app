@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.widthIn
+import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -32,19 +33,24 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.layout.ContentScale
+import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.documentfile.provider.DocumentFile
 import com.personal.standby.ui.components.LumeEmptyStateCard
+import com.personal.standby.ui.components.LumeGlassSurface
 import com.personal.standby.ui.components.LumeStatusBadge
 import com.personal.standby.ui.faces.TimeFormatHelper
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
+import java.text.SimpleDateFormat
+import java.util.Date
 
 @Composable
 fun PhotosPage(
@@ -86,9 +92,15 @@ fun PhotosPage(
         return
     }
 
+    val locale = LocalLocale.current.platformLocale
+    val dateFormat = remember(locale) { SimpleDateFormat("EEE, d MMM", locale) }
     val timeLabel = remember(minuteEpoch, use24Hour) {
         TimeFormatHelper.formatShortTime(minuteEpoch * 60_000L, use24Hour)
     }
+    val dateLabel = remember(minuteEpoch, dateFormat, locale) {
+        dateFormat.format(Date(minuteEpoch * 60_000L)).uppercase(locale)
+    }
+    val reducedGlass = nightModeActive || isOverheating
 
     if (privacyRedacted) {
         Box(
@@ -114,16 +126,34 @@ fun PhotosPage(
                     accentColor = accentColor
                 )
             }
-            Text(
-                text = timeLabel,
-                color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextSecondary,
-                fontSize = 36.sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+            LumeGlassSurface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(LumeSpace.Md)
-            )
+                    .padding(LumeSpace.Md),
+                shape = RoundedCornerShape(LumeRadius.Pill),
+                accentColor = accentColor,
+                reducedTransparency = reducedGlass
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = LumeSpace.Lg, vertical = LumeSpace.Sm),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        text = timeLabel,
+                        color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextSecondary,
+                        fontSize = 32.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = dateLabel,
+                        color = if (nightModeActive) LumeColors.NightMuted else LumeColors.TextMuted,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+            }
         }
         return
     }
@@ -245,16 +275,34 @@ fun PhotosPage(
                         )
                     )
             )
-            Text(
-                text = timeLabel,
-                color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextPrimary,
-                fontSize = 44.sp,
-                fontWeight = FontWeight.Bold,
-                style = TextStyle(fontFeatureSettings = "tnum"),
+            LumeGlassSurface(
                 modifier = Modifier
                     .align(Alignment.TopEnd)
-                    .padding(LumeSpace.Xxl)
-            )
+                    .padding(LumeSpace.Xxl),
+                shape = RoundedCornerShape(LumeRadius.Pill),
+                accentColor = accentColor,
+                reducedTransparency = reducedGlass
+            ) {
+                Column(
+                    modifier = Modifier.padding(horizontal = LumeSpace.Xl, vertical = LumeSpace.Sm),
+                    horizontalAlignment = Alignment.End
+                ) {
+                    Text(
+                        text = timeLabel,
+                        color = if (nightModeActive) LumeColors.NightCrimson else LumeColors.TextPrimary,
+                        fontSize = 38.sp,
+                        fontWeight = FontWeight.Bold,
+                        style = TextStyle(fontFeatureSettings = "tnum")
+                    )
+                    Text(
+                        text = dateLabel,
+                        color = if (nightModeActive) LumeColors.NightMuted else LumeColors.TextSecondary,
+                        fontSize = 11.5.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 1.2.sp
+                    )
+                }
+            }
         } else {
             Column(
                 modifier = Modifier

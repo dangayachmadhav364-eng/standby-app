@@ -31,6 +31,8 @@ import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.statusBarsPadding
+import androidx.compose.foundation.lazy.LazyRow
+import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
@@ -51,6 +53,7 @@ import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -76,9 +79,11 @@ import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
+import com.personal.standby.prefs.SettingsBackupCodec
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.TimeFormatMode
+import com.personal.standby.security.SafeNetworkGuard
 import com.personal.standby.ui.components.LumePrimaryPillButton
 import com.personal.standby.ui.components.LumeSecondaryPillButton
 import com.personal.standby.ui.components.LumeSegmentedTabs
@@ -88,10 +93,13 @@ import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
 import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
+import com.personal.standby.ui.theme.LumeThemes
 import com.personal.standby.ui.theme.LumeTouch
 import com.personal.standby.widget.LiveClockWidgetProvider
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 
 class SettingsActivity : ComponentActivity() {
 
@@ -277,6 +285,80 @@ private fun LumeSettingsScreen(
         contract = ActivityResultContracts.RequestPermission()
     ) { refreshTick++ }
 
+    val currentSettings by rememberUpdatedState(settings)
+    var backupStatusText by remember { mutableStateOf<String?>(null) }
+    var backupStatusIsError by remember { mutableStateOf(false) }
+
+    val exportBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            val snapshot = currentSettings
+            scope.launch(Dispatchers.IO) {
+                val ok = try {
+                    val payload = SettingsBackupCodec.encode(snapshot)
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                        true
+                    } ?: false
+                } catch (_: Exception) {
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    if (ok) {
+                        backupStatusIsError = false
+                        backupStatusText = "Exported settings backup"
+                    } else {
+                        backupStatusIsError = true
+                        backupStatusText = "Could not export backup file"
+                    }
+                }
+            }
+        }
+    }
+
+    val importBackupLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val decoded = try {
+                    val bytes = context.contentResolver.openInputStream(uri)?.use { input ->
+                        SafeNetworkGuard.readBoundedBytes(input, SettingsBackupCodec.MAX_BACKUP_BYTES)
+                    }
+                    if (bytes != null) {
+                        SettingsBackupCodec.decode(String(bytes, Charsets.UTF_8))
+                    } else {
+                        null
+                    }
+                } catch (_: Exception) {
+                    null
+                }
+                val restored = if (decoded != null) {
+                    try {
+                        prefs.restoreSettings(decoded)
+                        true
+                    } catch (_: Exception) {
+                        false
+                    }
+                } else {
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    if (restored) {
+                        LiveClockWidgetProvider.refreshAll(context)
+                        backupStatusIsError = false
+                        backupStatusText = "Restored settings · re-pick Photos folder if used"
+                    } else {
+                        backupStatusIsError = true
+                        backupStatusText = "Invalid backup file"
+                    }
+                }
+            }
+        }
+    }
+
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -410,6 +492,57 @@ private fun LumeSettingsScreen(
                             color = if (selected) LumeColors.TextPrimary else LumeColors.TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
+                        )
+                    }
+                }
+            }
+
+            SectionLabel("CURATED THEMES")
+            LazyRow(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+            ) {
+                items(LumeThemes.Presets, key = { it.id }) { preset ->
+                    val presetAccent = Color(preset.accentArgb)
+                    val selected = preset.accentArgb == settings.accentColorArgb
+                    val onPresetAccent = LumeColors.onAccentColor(presetAccent)
+                    Row(
+                        modifier = Modifier
+                            .height(LumeTouch.CompactTarget)
+                            .clip(RoundedCornerShape(LumeRadius.Chip))
+                            .background(
+                                if (selected) presetAccent else Color(preset.elevatedTintArgb)
+                            )
+                            .border(
+                                width = if (selected) 1.5.dp else 1.dp,
+                                color = if (selected) presetAccent else LumeColors.CardBorder,
+                                shape = RoundedCornerShape(LumeRadius.Chip)
+                            )
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scope.launch { prefs.setAccentColor(preset.accentArgb) }
+                            }
+                            .padding(horizontal = 14.dp),
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                    ) {
+                        Box(
+                            modifier = Modifier
+                                .size(12.dp)
+                                .clip(CircleShape)
+                                .background(if (selected) onPresetAccent else presetAccent)
+                                .border(
+                                    width = 1.dp,
+                                    color = if (selected) onPresetAccent.copy(alpha = 0.5f) else LumeColors.ElevatedBorder,
+                                    shape = CircleShape
+                                )
+                        )
+                        Text(
+                            text = preset.displayName,
+                            color = if (selected) onPresetAccent else LumeColors.TextSecondary,
+                            fontSize = 13.sp,
+                            fontWeight = if (selected) FontWeight.Bold else FontWeight.SemiBold,
+                            maxLines = 1
                         )
                     }
                 }
@@ -791,6 +924,47 @@ private fun LumeSettingsScreen(
                     text = "Unplugging closes Lume immediately across all modes. Plugging back in under 20 seconds resumes Lume automatically without re-prompting.",
                     color = LumeColors.TextMuted,
                     fontSize = 12.sp
+                )
+            }
+        }
+
+        // CARD 5: BACKUP & RESTORE
+        SettingsCard(title = "BACKUP & RESTORE") {
+            Text(
+                text = "Device backup is disabled (allowBackup=\"false\") to protect your data. Export a JSON snapshot before reinstalling or switching signing keys.",
+                color = LumeColors.TextMuted,
+                fontSize = 12.sp
+            )
+            Spacer(modifier = Modifier.height(LumeSpace.Md))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+            ) {
+                LumeSecondaryPillButton(
+                    text = "Export JSON",
+                    textColor = accent,
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        exportBackupLauncher.launch("lume-settings-backup.json")
+                    }
+                )
+                LumeSecondaryPillButton(
+                    text = "Import JSON",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        importBackupLauncher.launch(arrayOf("application/json", "text/plain"))
+                    }
+                )
+            }
+            backupStatusText?.let { status ->
+                Spacer(modifier = Modifier.height(LumeSpace.Sm))
+                Text(
+                    text = status,
+                    color = if (backupStatusIsError) LumeColors.DangerRed else LumeColors.ReadyGreen,
+                    fontSize = 12.5.sp,
+                    fontWeight = FontWeight.Medium
                 )
             }
         }

@@ -267,4 +267,40 @@ class StandByPreferences(private val context: Context) {
     suspend fun setTimersJson(json: String) {
         context.dataStore.edit { it[Keys.TIMERS_JSON] = json }
     }
+
+    suspend fun restoreSettings(snapshot: StandBySettings) {
+        context.dataStore.edit { prefs ->
+            prefs[Keys.ALLOW_WIRED] = snapshot.allowWired
+            prefs[Keys.ALLOW_WIRELESS] = snapshot.allowWireless
+            prefs[Keys.CHARGING_PROMPT] = snapshot.chargingPromptEnabled
+            prefs[Keys.AUTO_LAUNCH_WHEN_LOCKED] = snapshot.autoLaunchWhenLocked
+            prefs[Keys.SELECTED_FACE] = snapshot.selectedFace.name
+            prefs[Keys.BEAT_MODE] = snapshot.beatMode.name
+            prefs[Keys.ACCENT_COLOR] = snapshot.accentColorArgb
+            prefs[Keys.DEFAULT_PAGE] = snapshot.defaultPage.coerceIn(0, 3)
+            prefs[Keys.BURN_IN_PROTECTION] = snapshot.burnInProtectionEnabled
+            prefs[Keys.LOCK_SCREEN_PRIVACY] = snapshot.lockScreenPrivacyEnabled
+            prefs[Keys.TIME_FORMAT_MODE] = snapshot.timeFormatMode.name
+            prefs[Keys.AUTO_FADE_HUD] = snapshot.autoFadeHudEnabled
+            prefs[Keys.FORCE_LANDSCAPE_DREAM] = snapshot.forceLandscapeDreamEnabled
+            prefs[Keys.OVERLAY_LAUNCH] = snapshot.overlayLaunchEnabled
+            prefs[Keys.AMBIENT_ALBUM_GLOW] = snapshot.ambientAlbumGlowEnabled
+            prefs[Keys.WORLD_TIME_CITIES] = snapshot.worldTimeCitiesCsv
+            prefs[Keys.USE_FAHRENHEIT] = snapshot.useFahrenheit
+            prefs[Keys.LEFT_WIDGET] = snapshot.leftWidget.name
+            prefs[Keys.RIGHT_WIDGET] = snapshot.rightWidget.name
+            prefs[Keys.PHOTO_TREE_URI] = snapshot.photoTreeUri
+            prefs[Keys.NIGHT_MODE_ENABLED] = snapshot.nightModeEnabled
+            prefs[Keys.NIGHT_MODE_LUX] = snapshot.nightModeLuxThreshold.coerceIn(0f, 500f)
+            prefs[Keys.WEATHER_LAT] = snapshot.weatherLat.coerceIn(-90.0, 90.0)
+            prefs[Keys.WEATHER_LON] = snapshot.weatherLon.coerceIn(-180.0, 180.0)
+            prefs[Keys.WEATHER_CITY] = snapshot.weatherCityLabel
+            if (snapshot.cachedWeatherJson.isNotBlank()) {
+                prefs[Keys.CACHED_WEATHER_JSON] = snapshot.cachedWeatherJson
+                prefs[Keys.CACHED_WEATHER_TS] = snapshot.cachedWeatherTimestamp
+            }
+            prefs[Keys.ALARMS_JSON] = snapshot.alarmsJson
+            prefs[Keys.TIMERS_JSON] = snapshot.timersJson
+        }
+    }
 }

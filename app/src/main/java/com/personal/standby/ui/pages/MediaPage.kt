@@ -52,6 +52,7 @@ import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
 import com.personal.standby.media.SleepTimerManager
 import com.personal.standby.ui.components.LumeEmptyStateCard
+import com.personal.standby.ui.components.LumeGlassSurface
 import com.personal.standby.ui.components.LumeStatusBadge
 import com.personal.standby.ui.components.MusicPlaceholderIcon
 import com.personal.standby.ui.components.PauseIcon
@@ -79,6 +80,7 @@ fun MediaPage(
 ) {
     val haptic = LocalHapticFeedback.current
     val onAccent = LumeColors.onAccentColor(accentColor)
+    val reducedGlass = nightModeActive || isOverheating
     var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
     var sleepRemainingMs by remember { mutableLongStateOf(SleepTimerManager.remainingMillis()) }
     LaunchedEffect(SleepTimerManager.endEpochMs) {
@@ -172,13 +174,11 @@ fun MediaPage(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
             ) {
-                Box(
-                    modifier = Modifier
-                        .size(76.dp)
-                        .clip(CircleShape)
-                        .background(LumeColors.CardSurface)
-                        .border(1.dp, LumeColors.CardBorder, CircleShape),
-                    contentAlignment = Alignment.Center
+                LumeGlassSurface(
+                    modifier = Modifier.size(76.dp),
+                    shape = CircleShape,
+                    accentColor = accentColor,
+                    reducedTransparency = reducedGlass
                 ) {
                     MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(38.dp))
                 }
@@ -247,36 +247,57 @@ fun MediaPage(
                         fontWeight = FontWeight.Bold
                     )
                     val sleepActive = sleepRemainingMs > 0L
-                    Box(
-                        modifier = Modifier
-                            .heightIn(min = 38.dp)
-                            .clip(RoundedCornerShape(LumeRadius.Pill))
-                            .background(if (sleepActive) accentColor else LumeColors.ElevatedSurface)
-                            .border(
-                                1.dp,
-                                if (sleepActive) accentColor else LumeColors.CardBorder,
-                                RoundedCornerShape(LumeRadius.Pill)
+                    val sleepLabel = if (sleepActive) {
+                        "SLEEP · ${SleepTimerManager.formatCountdown(sleepRemainingMs)}"
+                    } else {
+                        "SLEEP · OFF"
+                    }
+                    val sleepShape = RoundedCornerShape(LumeRadius.Pill)
+                    val onSleepClick = {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        SleepTimerManager.cycle()
+                        sleepRemainingMs = SleepTimerManager.remainingMillis()
+                    }
+                    if (sleepActive) {
+                        Box(
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(sleepShape)
+                                .background(accentColor)
+                                .border(1.dp, accentColor, sleepShape)
+                                .clickable(onClick = onSleepClick)
+                                .padding(horizontal = 14.dp, vertical = 6.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Text(
+                                text = sleepLabel,
+                                color = onAccent,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum")
                             )
-                            .clickable {
-                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                SleepTimerManager.cycle()
-                                sleepRemainingMs = SleepTimerManager.remainingMillis()
-                            }
-                            .padding(horizontal = 14.dp, vertical = 6.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(
-                            text = if (sleepActive) {
-                                "SLEEP · ${SleepTimerManager.formatCountdown(sleepRemainingMs)}"
-                            } else {
-                                "SLEEP · OFF"
-                            },
-                            color = if (sleepActive) onAccent else LumeColors.TextSecondary,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.sp,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
+                        }
+                    } else {
+                        LumeGlassSurface(
+                            modifier = Modifier
+                                .heightIn(min = 38.dp)
+                                .clip(sleepShape)
+                                .clickable(onClick = onSleepClick),
+                            shape = sleepShape,
+                            accentColor = accentColor,
+                            reducedTransparency = reducedGlass
+                        ) {
+                            Text(
+                                text = sleepLabel,
+                                color = LumeColors.TextSecondary,
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 1.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
                 Text(
@@ -339,28 +360,40 @@ fun MediaPage(
                     horizontalArrangement = Arrangement.Center,
                     verticalAlignment = Alignment.CenterVertically
                 ) {
-                    Box(
+                    LumeGlassSurface(
                         modifier = Modifier
                             .size(LumeTouch.PrimaryCtaHeight)
                             .clip(CircleShape)
-                            .background(LumeColors.ElevatedSurface)
-                            .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 mediaBridge.previous()
                             },
-                        contentAlignment = Alignment.Center
+                        shape = CircleShape,
+                        accentColor = accentColor,
+                        reducedTransparency = reducedGlass
                     ) {
                         SkipPreviousIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(24.dp))
                     }
 
                     Spacer(modifier = Modifier.width(LumeSpace.Xxl))
 
+                    val playRimBrush = remember(accentColor, reducedGlass) {
+                        if (reducedGlass) {
+                            Brush.linearGradient(listOf(accentColor, accentColor))
+                        } else {
+                            Brush.linearGradient(
+                                0.0f to Color.White.copy(alpha = 0.28f),
+                                0.45f to accentColor.copy(alpha = 0.4f),
+                                1.0f to accentColor
+                            )
+                        }
+                    }
                     Box(
                         modifier = Modifier
                             .size(64.dp)
                             .clip(CircleShape)
                             .background(accentColor)
+                            .border(1.dp, playRimBrush, CircleShape)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 mediaBridge.playPause()
@@ -376,17 +409,17 @@ fun MediaPage(
 
                     Spacer(modifier = Modifier.width(LumeSpace.Xxl))
 
-                    Box(
+                    LumeGlassSurface(
                         modifier = Modifier
                             .size(LumeTouch.PrimaryCtaHeight)
                             .clip(CircleShape)
-                            .background(LumeColors.ElevatedSurface)
-                            .border(1.dp, LumeColors.ElevatedBorder, CircleShape)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                                 mediaBridge.next()
                             },
-                        contentAlignment = Alignment.Center
+                        shape = CircleShape,
+                        accentColor = accentColor,
+                        reducedTransparency = reducedGlass
                     ) {
                         SkipNextIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(24.dp))
                     }
