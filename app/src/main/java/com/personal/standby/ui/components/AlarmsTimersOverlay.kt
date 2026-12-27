@@ -2,23 +2,23 @@ package com.personal.standby.ui.components
 
 import android.content.Context
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
-import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
+import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.Switch
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
@@ -34,6 +34,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.StrokeCap
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,10 @@ import com.personal.standby.alarm.StandByAlarm
 import com.personal.standby.alarm.StandByTimer
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
+import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeRadius
+import com.personal.standby.ui.theme.LumeSpace
+import com.personal.standby.ui.theme.LumeTouch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.util.Calendar
@@ -59,6 +66,7 @@ fun AlarmsTimersOverlay(
     modifier: Modifier = Modifier
 ) {
     val scope = rememberCoroutineScope()
+    val haptic = LocalHapticFeedback.current
     val scheduler = remember { AlarmScheduler(context) }
 
     val alarms = remember(settings.alarmsJson) { AlarmJsonCodec.decodeAlarms(settings.alarmsJson) }
@@ -86,36 +94,31 @@ fun AlarmsTimersOverlay(
     Column(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xF5000000))
-            .padding(20.dp),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+            .background(LumeColors.ScrimOverlay)
+            .padding(LumeSpace.Xl),
+        verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
     ) {
+        // Unified Header Row: Segmented Tabs + Done Pill
         Row(
             modifier = Modifier.fillMaxWidth(),
-            horizontalArrangement = Arrangement.SpaceBetween,
+            horizontalArrangement = Arrangement.spacedBy(LumeSpace.Md),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                Button(
-                    onClick = { selectedTab = 0; editingAlarm = null },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedTab == 0) accentColor else Color(0xFF1E1E1E)
-                    )
-                ) {
-                    Text("Alarms (${alarms.size})", color = if (selectedTab == 0) Color.Black else Color.White, fontWeight = FontWeight.Bold)
-                }
-                Button(
-                    onClick = { selectedTab = 1; editingAlarm = null },
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = if (selectedTab == 1) accentColor else Color(0xFF1E1E1E)
-                    )
-                ) {
-                    Text("Timers (${timers.size})", color = if (selectedTab == 1) Color.Black else Color.White, fontWeight = FontWeight.Bold)
-                }
-            }
-            OutlinedButton(onClick = onClose) {
-                Text("Done", color = Color.White)
-            }
+            LumeSegmentedTabs(
+                labels = listOf("Alarms (${alarms.size})", "Timers (${timers.size})"),
+                selectedIndex = selectedTab,
+                accentColor = accentColor,
+                onSelect = { idx ->
+                    selectedTab = idx
+                    editingAlarm = null
+                },
+                modifier = Modifier.weight(1f)
+            )
+            LumeSecondaryPillButton(
+                text = "Done",
+                onClick = onClose,
+                height = LumeTouch.CompactTarget
+            )
         }
 
         if (editingAlarm != null) {
@@ -136,62 +139,95 @@ fun AlarmsTimersOverlay(
                 onCancel = { editingAlarm = null }
             )
         } else if (selectedTab == 0) {
-            Row(modifier = Modifier.fillMaxWidth(), horizontalArrangement = Arrangement.End) {
-                Button(
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.SpaceBetween,
+                verticalAlignment = Alignment.CenterVertically
+            ) {
+                Text(
+                    text = "BEDSIDE ALARMS",
+                    color = LumeColors.TextSecondary,
+                    fontSize = 11.5.sp,
+                    letterSpacing = 1.4.sp,
+                    fontWeight = FontWeight.Bold
+                )
+                LumePrimaryPillButton(
+                    text = "+ New Alarm",
+                    accentColor = accentColor,
+                    height = LumeTouch.CompactTarget,
                     onClick = {
                         val nextId = (alarms.maxOfOrNull { it.id } ?: 100) + 1
                         editingAlarm = StandByAlarm(id = nextId, hour = 7, minute = 0, label = "Wake Up", enabled = true)
-                    },
-                    colors = ButtonDefaults.buttonColors(containerColor = accentColor)
-                ) {
-                    Text("+ New Alarm", color = Color.Black, fontWeight = FontWeight.Bold)
-                }
+                    }
+                )
             }
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(alarms, key = { it.id }) { alarm ->
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF141414), RoundedCornerShape(16.dp))
-                            .clickable { editingAlarm = alarm }
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(
-                                text = String.format(Locale.US, "%02d:%02d", alarm.hour, alarm.minute),
-                                color = Color.White,
-                                fontSize = 32.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                            Text(
-                                text = "${alarm.label} • ${formatRepeatDays(alarm.repeatDays)}",
-                                color = Color(0xFFAAAAAA),
-                                fontSize = 13.sp
-                            )
-                        }
+
+            if (alarms.isEmpty()) {
+                LumeEmptyStateCard(
+                    title = "NO ALARMS SCHEDULED",
+                    subtitle = "Tap + New Alarm to set a recurring or one-shot wake-up alarm",
+                    accentColor = accentColor
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+                ) {
+                    items(alarms, key = { it.id }) { alarm ->
                         Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(12.dp)
-                        ) {
-                            OutlinedButton(onClick = {
-                                scheduler.cancelAlarm(alarm.id)
-                                saveAlarms(alarms.filterNot { it.id == alarm.id })
-                            }) {
-                                Text("Del", color = Color(0xFFFF6666))
-                            }
-                            Switch(
-                                checked = alarm.enabled,
-                                onCheckedChange = { on ->
-                                    val updatedAlarm = alarm.copy(enabled = on)
-                                    saveAlarms(alarms.map { if (it.id == alarm.id) updatedAlarm else it })
-                                    scheduler.scheduleAlarm(updatedAlarm)
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(LumeRadius.Tile))
+                                .background(LumeColors.CardSurface)
+                                .border(
+                                    1.dp,
+                                    if (alarm.enabled) accentColor.copy(alpha = 0.35f) else LumeColors.CardBorder,
+                                    RoundedCornerShape(LumeRadius.Tile)
+                                )
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    editingAlarm = alarm
                                 }
-                            )
+                                .padding(LumeSpace.Lg),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                                Text(
+                                    text = String.format(Locale.US, "%02d:%02d", alarm.hour, alarm.minute),
+                                    color = if (alarm.enabled) LumeColors.TextPrimary else LumeColors.TextMuted,
+                                    fontSize = 32.sp,
+                                    fontFamily = FontFamily.Monospace,
+                                    fontWeight = FontWeight.Bold
+                                )
+                                Text(
+                                    text = "${alarm.label} · ${formatRepeatDays(alarm.repeatDays)}",
+                                    color = LumeColors.TextSecondary,
+                                    fontSize = 13.sp
+                                )
+                            }
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+                            ) {
+                                LumeDangerPillButton(
+                                    text = "Delete",
+                                    onClick = {
+                                        scheduler.cancelAlarm(alarm.id)
+                                        saveAlarms(alarms.filterNot { it.id == alarm.id })
+                                    }
+                                )
+                                Switch(
+                                    checked = alarm.enabled,
+                                    onCheckedChange = { on ->
+                                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                        val updatedAlarm = alarm.copy(enabled = on)
+                                        saveAlarms(alarms.map { if (it.id == alarm.id) updatedAlarm else it })
+                                        scheduler.scheduleAlarm(updatedAlarm)
+                                    },
+                                    colors = lumeSwitchColors(accentColor)
+                                )
+                            }
                         }
                     }
                 }
@@ -200,10 +236,15 @@ fun AlarmsTimersOverlay(
             // Multiple Timers Tab
             Row(
                 modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
             ) {
                 listOf(1, 5, 10, 15, 30).forEach { mins ->
-                    Button(
+                    LumeSecondaryPillButton(
+                        text = "+${mins}m",
+                        textColor = accentColor,
+                        borderColor = accentColor.copy(alpha = 0.45f),
+                        height = LumeTouch.CompactTarget,
+                        modifier = Modifier.weight(1f),
                         onClick = {
                             val nextId = (timers.maxOfOrNull { it.id } ?: 1) + 1
                             val totalMs = mins * 60_000L
@@ -217,70 +258,101 @@ fun AlarmsTimersOverlay(
                             )
                             saveTimers(timers + t)
                             scheduler.scheduleTimer(t)
-                        },
-                        colors = ButtonDefaults.buttonColors(containerColor = Color(0xFF1F1F1F))
-                    ) {
-                        Text("+${mins}m", color = accentColor, fontWeight = FontWeight.Bold)
-                    }
+                        }
+                    )
                 }
             }
 
-            LazyColumn(
-                modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
-            ) {
-                items(timers, key = { it.id }) { timer ->
-                    val remMs = if (timer.isRunning) {
-                        (timer.endEpochMillis - nowMs).coerceAtLeast(0L)
-                    } else {
-                        timer.remainingMillis
-                    }
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .background(Color(0xFF141414), RoundedCornerShape(16.dp))
-                            .padding(16.dp),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
-                    ) {
-                        Column {
-                            Text(timer.label, color = Color(0xFFAAAAAA), fontSize = 13.sp)
-                            Text(
-                                text = formatTimer(remMs),
-                                color = if (remMs == 0L) accentColor else Color.White,
-                                fontSize = 32.sp,
-                                fontFamily = FontFamily.Monospace,
-                                fontWeight = FontWeight.Bold
-                            )
+            if (timers.isEmpty()) {
+                LumeEmptyStateCard(
+                    title = "NO ACTIVE TIMERS",
+                    subtitle = "Tap any quick preset above to start a countdown timer",
+                    accentColor = accentColor
+                )
+            } else {
+                LazyColumn(
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+                ) {
+                    items(timers, key = { it.id }) { timer ->
+                        val remMs = if (timer.isRunning) {
+                            (timer.endEpochMillis - nowMs).coerceAtLeast(0L)
+                        } else {
+                            timer.remainingMillis
                         }
-                        Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
-                            Button(
-                                onClick = {
-                                    val updatedTimer = if (timer.isRunning) {
-                                        scheduler.cancelTimer(timer.id)
-                                        timer.copy(isRunning = false, remainingMillis = remMs, endEpochMillis = 0L)
-                                    } else {
-                                        val baseRem = if (remMs <= 0L) timer.totalMillis else remMs
-                                        val next = timer.copy(
-                                            isRunning = true,
-                                            remainingMillis = baseRem,
-                                            endEpochMillis = System.currentTimeMillis() + baseRem
-                                        )
-                                        scheduler.scheduleTimer(next)
-                                        next
-                                    }
-                                    saveTimers(timers.map { if (it.id == timer.id) updatedTimer else it })
-                                },
-                                colors = ButtonDefaults.buttonColors(containerColor = accentColor)
+                        val progress = if (timer.totalMillis > 0L) {
+                            (remMs.toFloat() / timer.totalMillis.toFloat()).coerceIn(0f, 1f)
+                        } else 0f
+
+                        Column(
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .clip(RoundedCornerShape(LumeRadius.Tile))
+                                .background(LumeColors.CardSurface)
+                                .border(
+                                    1.dp,
+                                    if (timer.isRunning) accentColor.copy(alpha = 0.4f) else LumeColors.CardBorder,
+                                    RoundedCornerShape(LumeRadius.Tile)
+                                )
+                                .padding(LumeSpace.Lg),
+                            verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                        ) {
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                verticalAlignment = Alignment.CenterVertically
                             ) {
-                                Text(if (timer.isRunning) "Pause" else "Start", color = Color.Black, fontWeight = FontWeight.Bold)
+                                Column {
+                                    Text(timer.label, color = LumeColors.TextSecondary, fontSize = 12.5.sp)
+                                    Text(
+                                        text = formatTimer(remMs),
+                                        color = if (remMs == 0L) accentColor else LumeColors.TextPrimary,
+                                        fontSize = 32.sp,
+                                        fontFamily = FontFamily.Monospace,
+                                        fontWeight = FontWeight.Bold
+                                    )
+                                }
+                                Row(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
+                                    LumePrimaryPillButton(
+                                        text = if (timer.isRunning) "Pause" else "Start",
+                                        accentColor = accentColor,
+                                        height = LumeTouch.CompactTarget,
+                                        onClick = {
+                                            val updatedTimer = if (timer.isRunning) {
+                                                scheduler.cancelTimer(timer.id)
+                                                timer.copy(isRunning = false, remainingMillis = remMs, endEpochMillis = 0L)
+                                            } else {
+                                                val baseRem = if (remMs <= 0L) timer.totalMillis else remMs
+                                                val next = timer.copy(
+                                                    isRunning = true,
+                                                    remainingMillis = baseRem,
+                                                    endEpochMillis = System.currentTimeMillis() + baseRem
+                                                )
+                                                scheduler.scheduleTimer(next)
+                                                next
+                                            }
+                                            saveTimers(timers.map { if (it.id == timer.id) updatedTimer else it })
+                                        }
+                                    )
+                                    LumeDangerPillButton(
+                                        text = "Delete",
+                                        onClick = {
+                                            scheduler.cancelTimer(timer.id)
+                                            saveTimers(timers.filterNot { it.id == timer.id })
+                                        }
+                                    )
+                                }
                             }
-                            OutlinedButton(onClick = {
-                                scheduler.cancelTimer(timer.id)
-                                saveTimers(timers.filterNot { it.id == timer.id })
-                            }) {
-                                Text("Del", color = Color(0xFFFF6666))
-                            }
+                            LinearProgressIndicator(
+                                progress = { progress },
+                                color = accentColor,
+                                trackColor = LumeColors.ElevatedSurface,
+                                strokeCap = StrokeCap.Round,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(LumeRadius.Pill))
+                            )
                         }
                     }
                 }
@@ -296,6 +368,8 @@ private fun AlarmEditor(
     onSave: (StandByAlarm) -> Unit,
     onCancel: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
+    val onAccent = LumeColors.onAccentColor(accentColor)
     var hour by remember { mutableIntStateOf(initial.hour) }
     var minute by remember { mutableIntStateOf(initial.minute) }
     var repeatDays by remember { mutableStateOf(initial.repeatDays) }
@@ -313,54 +387,106 @@ private fun AlarmEditor(
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .background(Color(0xFF141414), RoundedCornerShape(18.dp))
-            .padding(20.dp),
+            .clip(RoundedCornerShape(LumeRadius.Card))
+            .background(LumeColors.CardSurface)
+            .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(LumeRadius.Card))
+            .padding(LumeSpace.Xl),
         horizontalAlignment = Alignment.CenterHorizontally,
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+        verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
     ) {
         Row(
-            horizontalArrangement = Arrangement.spacedBy(24.dp),
+            horizontalArrangement = Arrangement.spacedBy(LumeSpace.Xxl),
             verticalAlignment = Alignment.CenterVertically
         ) {
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OutlinedButton(onClick = { hour = (hour + 1) % 24 }) { Text("+Hr", color = Color.White) }
-                Text(String.format(Locale.US, "%02d", hour), color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { hour = (hour + 23) % 24 }) { Text("-Hr", color = Color.White) }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+            ) {
+                LumeSecondaryPillButton(
+                    text = "+1 Hr",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.width(96.dp),
+                    onClick = { hour = (hour + 1) % 24 }
+                )
+                Text(
+                    text = String.format(Locale.US, "%02d", hour),
+                    color = LumeColors.TextPrimary,
+                    fontSize = 46.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                LumeSecondaryPillButton(
+                    text = "-1 Hr",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.width(96.dp),
+                    onClick = { hour = (hour + 23) % 24 }
+                )
             }
             Text(":", color = accentColor, fontSize = 44.sp, fontWeight = FontWeight.Bold)
-            Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                OutlinedButton(onClick = { minute = (minute + 5) % 60 }) { Text("+5m", color = Color.White) }
-                Text(String.format(Locale.US, "%02d", minute), color = Color.White, fontSize = 44.sp, fontWeight = FontWeight.Bold)
-                OutlinedButton(onClick = { minute = (minute + 59) % 60 }) { Text("-1m", color = Color.White) }
+            Column(
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+            ) {
+                LumeSecondaryPillButton(
+                    text = "+5 Min",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.width(96.dp),
+                    onClick = { minute = (minute + 5) % 60 }
+                )
+                Text(
+                    text = String.format(Locale.US, "%02d", minute),
+                    color = LumeColors.TextPrimary,
+                    fontSize = 46.sp,
+                    fontFamily = FontFamily.Monospace,
+                    fontWeight = FontWeight.Bold
+                )
+                LumeSecondaryPillButton(
+                    text = "-1 Min",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.width(96.dp),
+                    onClick = { minute = (minute + 59) % 60 }
+                )
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+        Row(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
             dayChoices.forEach { (dow, letter) ->
                 val active = dow in repeatDays
                 Box(
                     modifier = Modifier
+                        .size(LumeTouch.CompactTarget)
                         .clip(CircleShape)
-                        .background(if (active) accentColor else Color(0xFF262626))
+                        .background(if (active) accentColor else LumeColors.ElevatedSurface)
+                        .border(
+                            1.dp,
+                            if (active) accentColor else LumeColors.CardBorder,
+                            CircleShape
+                        )
                         .clickable {
+                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                             repeatDays = if (active) repeatDays - dow else repeatDays + dow
-                        }
-                        .padding(horizontal = 12.dp, vertical = 8.dp),
+                        },
                     contentAlignment = Alignment.Center
                 ) {
-                    Text(letter, color = if (active) Color.Black else Color.White, fontWeight = FontWeight.Bold)
+                    Text(
+                        text = letter,
+                        color = if (active) onAccent else LumeColors.TextPrimary,
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
             }
         }
 
-        Row(horizontalArrangement = Arrangement.spacedBy(14.dp)) {
-            OutlinedButton(onClick = onCancel) { Text("Cancel", color = Color.White) }
-            Button(
-                onClick = { onSave(initial.copy(hour = hour, minute = minute, repeatDays = repeatDays, enabled = true)) },
-                colors = ButtonDefaults.buttonColors(containerColor = accentColor)
-            ) {
-                Text("Save Alarm", color = Color.Black, fontWeight = FontWeight.Bold)
-            }
+        Row(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Md)) {
+            LumeSecondaryPillButton(text = "Cancel", onClick = onCancel)
+            LumePrimaryPillButton(
+                text = "Save Alarm",
+                accentColor = accentColor,
+                onClick = {
+                    onSave(initial.copy(hour = hour, minute = minute, repeatDays = repeatDays, enabled = true))
+                }
+            )
         }
     }
 }

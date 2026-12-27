@@ -91,7 +91,7 @@ class CalendarRepository(private val context: Context) {
         )
 
         val raw = mutableListOf<CalendarEventItem>()
-        runCatching {
+        try {
             context.contentResolver.query(
                 uriBuilder.build(),
                 projection,
@@ -112,7 +112,7 @@ class CalendarRepository(private val context: Context) {
                     )
                 }
             }
-        }
+        } catch (_: Exception) {}
         deduplicateCalendarEvents(raw, now, limit)
     }
 }

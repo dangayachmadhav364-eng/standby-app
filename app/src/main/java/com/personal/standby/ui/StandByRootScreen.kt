@@ -3,6 +3,9 @@ package com.personal.standby.ui
 import android.content.Context
 import android.content.Intent
 import android.text.format.DateFormat
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
 import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.foundation.background
@@ -17,6 +20,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.offset
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -28,9 +32,6 @@ import androidx.compose.foundation.pager.VerticalPager
 import androidx.compose.foundation.pager.rememberPagerState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
-import androidx.compose.material3.Button
-import androidx.compose.material3.ButtonDefaults
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -48,7 +49,9 @@ import androidx.compose.ui.draw.alpha
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.IntOffset
 import androidx.compose.ui.unit.dp
@@ -72,6 +75,9 @@ import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.WidgetType
 import com.personal.standby.security.PrivacyRedactor
 import com.personal.standby.ui.components.AlarmsTimersOverlay
+import com.personal.standby.ui.components.LumePrimaryPillButton
+import com.personal.standby.ui.components.LumeSecondaryPillButton
+import com.personal.standby.ui.components.LumeSegmentedTabs
 import com.personal.standby.ui.components.ChargingPanelOverlay
 import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.components.TuneIcon
@@ -85,6 +91,9 @@ import com.personal.standby.ui.pages.MediaPage
 import com.personal.standby.ui.pages.PhotosPage
 import com.personal.standby.ui.pages.WidgetsPage
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeRadius
+import com.personal.standby.ui.theme.LumeSpace
+import com.personal.standby.ui.theme.LumeTouch
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -392,61 +401,68 @@ fun StandByRootScreen(
                 )
             }
 
-            // Bottom HUD: Subtle page indicator dots + ambient utility pill bar
+            // Bottom HUD: Accessible page indicator dots + bedside utility pill bar
             Column(
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 8.dp)
+                    .padding(bottom = LumeSpace.Sm)
                     .alpha(hudAlpha),
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(5.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp)
             ) {
                 Row(
-                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    horizontalArrangement = Arrangement.spacedBy(2.dp),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     for (i in 0..3) {
                         val selected = horizontalPagerState.currentPage == i
                         Box(
                             modifier = Modifier
-                                .width(if (selected) 18.dp else 6.dp)
-                                .height(5.dp)
-                                .clip(RoundedCornerShape(99.dp))
-                                .background(if (selected) accentColor else Color(0xFF383846))
+                                .height(24.dp)
                                 .clickable(enabled = hudVisible) {
                                     hudInteractionSeq++
                                     scope.launch { horizontalPagerState.animateScrollToPage(i) }
                                 }
-                        )
+                                .padding(horizontal = 5.dp),
+                            contentAlignment = Alignment.Center
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .width(if (selected) 20.dp else 6.dp)
+                                    .height(5.dp)
+                                    .clip(RoundedCornerShape(LumeRadius.Pill))
+                                    .background(if (selected) accentColor else LumeColors.ElevatedBorder)
+                            )
+                        }
                     }
                 }
 
                 Row(
                     modifier = Modifier
-                        .clip(RoundedCornerShape(24.dp))
-                        .background(Color(0xB8101015))
-                        .border(1.dp, Color(0xFF24242E), RoundedCornerShape(24.dp))
-                        .padding(horizontal = 14.dp, vertical = 5.dp),
-                    horizontalArrangement = Arrangement.spacedBy(16.dp),
+                        .clip(RoundedCornerShape(LumeRadius.Pill))
+                        .background(Color(0xD8101016))
+                        .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Pill))
+                        .padding(horizontal = LumeSpace.Md, vertical = 2.dp),
+                    horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm),
                     verticalAlignment = Alignment.CenterVertically
                 ) {
                     PillAction("Alarms", accentColor, enabled = hudVisible) {
                         hudInteractionSeq++
                         activeOverlay = ActiveOverlay.ALARMS
                     }
-                    PillAction("Stopwatch", Color(0xFFCCCCCC), enabled = hudVisible) {
+                    PillAction("Stopwatch", LumeColors.TextPrimary, enabled = hudVisible) {
                         hudInteractionSeq++
                         activeOverlay = ActiveOverlay.STOPWATCH
                     }
                     PillAction(
                         String.format(Locale.US, "%.0fW · %d%%", telemetry.watts, telemetry.percent),
-                        if (telemetry.isOverheating) Color(0xFFFF4D4D) else Color(0xFFCCCCCC),
+                        if (telemetry.isOverheating) LumeColors.DangerRed else LumeColors.TextSecondary,
                         enabled = hudVisible
                     ) {
                         hudInteractionSeq++
                         activeOverlay = ActiveOverlay.CHARGING
                     }
-                    PillAction("Bixby", Color(0xFF64B5F6), enabled = hudVisible) {
+                    PillAction("Bixby", LumeColors.InfoBlue, enabled = hudVisible) {
                         hudInteractionSeq++
                         bixbyStatus = if (privacyRedacted) {
                             "Unlock device to use Bixby"
@@ -466,128 +482,151 @@ fun StandByRootScreen(
             }
             Text(
                 text = msg,
-                color = Color.White,
+                color = LumeColors.TextPrimary,
                 fontSize = 13.sp,
+                fontWeight = FontWeight.Medium,
                 modifier = Modifier
                     .align(Alignment.TopCenter)
-                    .padding(top = 16.dp)
-                    .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xCC1E1E1E))
-                    .padding(horizontal = 14.dp, vertical = 6.dp)
+                    .padding(top = LumeSpace.Lg)
+                    .clip(RoundedCornerShape(LumeRadius.Pill))
+                    .background(LumeColors.ElevatedSurface)
+                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(LumeRadius.Pill))
+                    .padding(horizontal = LumeSpace.Lg, vertical = LumeSpace.Sm)
             )
         }
 
-        // Overlays
-        when (activeOverlay) {
-            ActiveOverlay.FACE_PICKER -> {
-                FaceAndColorPickerOverlay(
-                    selectedFace = settings.selectedFace,
-                    selectedAccent = settings.accentColorArgb,
-                    selectedBeat = settings.beatMode,
-                    onPickFace = { face ->
-                        scope.launch {
-                            prefs.setSelectedFace(face)
-                            horizontalPagerState.scrollToPage(0)
-                            verticalFacePagerState.scrollToPage(allFaces.indexOf(face))
-                        }
-                    },
-                    onPickAccent = { argb -> scope.launch { prefs.setAccentColor(argb) } },
-                    onPickBeat = { mode -> scope.launch { prefs.setBeatMode(mode) } },
-                    onClose = { activeOverlay = ActiveOverlay.NONE }
-                )
-            }
+        // Smooth animated overlays
+        AnimatedVisibility(
+            visible = activeOverlay != ActiveOverlay.NONE,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
+        ) {
+            when (activeOverlay) {
+                ActiveOverlay.FACE_PICKER -> {
+                    FaceAndColorPickerOverlay(
+                        selectedFace = settings.selectedFace,
+                        selectedAccent = settings.accentColorArgb,
+                        selectedBeat = settings.beatMode,
+                        onPickFace = { face ->
+                            scope.launch {
+                                prefs.setSelectedFace(face)
+                                horizontalPagerState.scrollToPage(0)
+                                verticalFacePagerState.scrollToPage(allFaces.indexOf(face))
+                            }
+                        },
+                        onPickAccent = { argb -> scope.launch { prefs.setAccentColor(argb) } },
+                        onPickBeat = { mode -> scope.launch { prefs.setBeatMode(mode) } },
+                        onClose = { activeOverlay = ActiveOverlay.NONE }
+                    )
+                }
 
-            ActiveOverlay.ALARMS -> {
-                AlarmsTimersOverlay(
-                    context = context,
-                    prefs = prefs,
-                    settings = settings,
-                    accentColor = accentColor,
-                    onClose = { activeOverlay = ActiveOverlay.NONE }
-                )
-            }
+                ActiveOverlay.ALARMS -> {
+                    AlarmsTimersOverlay(
+                        context = context,
+                        prefs = prefs,
+                        settings = settings,
+                        accentColor = accentColor,
+                        onClose = { activeOverlay = ActiveOverlay.NONE }
+                    )
+                }
 
-            ActiveOverlay.STOPWATCH -> {
-                Box(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .background(Color(0xEE000000))
-                        .padding(24.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                        StopwatchCard(accentColor = accentColor, compact = false, modifier = Modifier.fillMaxWidth(0.85f))
-                        Spacer(modifier = Modifier.height(14.dp))
-                        OutlinedButton(onClick = { activeOverlay = ActiveOverlay.NONE }) {
-                            Text("Close", color = Color.White)
+                ActiveOverlay.STOPWATCH -> {
+                    Box(
+                        modifier = Modifier
+                            .fillMaxSize()
+                            .background(LumeColors.ScrimOverlay)
+                            .padding(LumeSpace.Xxl),
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
+                            verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
+                        ) {
+                            StopwatchCard(
+                                accentColor = accentColor,
+                                compact = false,
+                                modifier = Modifier.fillMaxWidth(0.86f)
+                            )
+                            LumeSecondaryPillButton(
+                                text = "Done",
+                                onClick = { activeOverlay = ActiveOverlay.NONE }
+                            )
                         }
                     }
                 }
-            }
 
-            ActiveOverlay.CHARGING -> {
-                ChargingPanelOverlay(
-                    telemetry = telemetry,
-                    accentColor = accentColor,
-                    onClose = { activeOverlay = ActiveOverlay.NONE }
-                )
-            }
+                ActiveOverlay.CHARGING -> {
+                    ChargingPanelOverlay(
+                        telemetry = telemetry,
+                        accentColor = accentColor,
+                        onClose = { activeOverlay = ActiveOverlay.NONE }
+                    )
+                }
 
-            ActiveOverlay.NONE -> Unit
+                ActiveOverlay.NONE -> Unit
+            }
         }
 
         // In-Dream Ringing Alarm/Timer Banner
-        ringingAlert?.let { alert ->
-            val onAccent = LumeColors.onAccentColor(accentColor)
-            Box(
-                modifier = Modifier
-                    .fillMaxSize()
-                    .background(Color(0xE8000000)),
-                contentAlignment = Alignment.Center
-            ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(20.dp)
+        AnimatedVisibility(
+            visible = ringingAlert != null,
+            enter = fadeIn(tween(180)),
+            exit = fadeOut(tween(150))
+        ) {
+            ringingAlert?.let { alert ->
+                Box(
+                    modifier = Modifier
+                        .fillMaxSize()
+                        .background(LumeColors.ScrimOverlay),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Text(
-                        text = if (alert.isTimer) "TIMER FINISHED" else "ALARM",
-                        color = accentColor,
-                        fontSize = 18.sp,
-                        letterSpacing = 3.sp,
-                        fontWeight = FontWeight.Bold
-                    )
-                    Text(alert.label, color = Color.White, fontSize = 36.sp, fontWeight = FontWeight.Bold)
-                    Row(horizontalArrangement = Arrangement.spacedBy(20.dp)) {
-                        if (!alert.isTimer) {
-                            OutlinedButton(
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(LumeSpace.Xl)
+                    ) {
+                        Text(
+                            text = if (alert.isTimer) "TIMER FINISHED" else "ALARM",
+                            color = accentColor,
+                            fontSize = 15.sp,
+                            letterSpacing = 2.8.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Text(
+                            text = alert.label,
+                            color = LumeColors.TextPrimary,
+                            fontSize = 36.sp,
+                            fontWeight = FontWeight.Bold
+                        )
+                        Row(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Lg)) {
+                            if (!alert.isTimer) {
+                                LumeSecondaryPillButton(
+                                    text = "SNOOZE (${alert.snoozeMinutes}m)",
+                                    height = 58.dp,
+                                    onClick = {
+                                        context.sendBroadcast(
+                                            Intent(context, AlarmReceiver::class.java).apply {
+                                                action = AlarmReceiver.ACTION_SNOOZE
+                                                putExtra(AlarmReceiver.EXTRA_ID, alert.id)
+                                                putExtra(AlarmReceiver.EXTRA_LABEL, alert.label)
+                                                putExtra(AlarmReceiver.EXTRA_SNOOZE_MIN, alert.snoozeMinutes)
+                                            }
+                                        )
+                                    }
+                                )
+                            }
+                            LumePrimaryPillButton(
+                                text = "STOP",
+                                accentColor = accentColor,
+                                height = 58.dp,
                                 onClick = {
                                     context.sendBroadcast(
                                         Intent(context, AlarmReceiver::class.java).apply {
-                                            action = AlarmReceiver.ACTION_SNOOZE
+                                            action = AlarmReceiver.ACTION_STOP
                                             putExtra(AlarmReceiver.EXTRA_ID, alert.id)
-                                            putExtra(AlarmReceiver.EXTRA_LABEL, alert.label)
-                                            putExtra(AlarmReceiver.EXTRA_SNOOZE_MIN, alert.snoozeMinutes)
                                         }
                                     )
-                                },
-                                modifier = Modifier.height(64.dp)
-                            ) {
-                                Text("SNOOZE (${alert.snoozeMinutes}m)", color = Color.White, fontSize = 18.sp)
-                            }
-                        }
-                        Button(
-                            onClick = {
-                                context.sendBroadcast(
-                                    Intent(context, AlarmReceiver::class.java).apply {
-                                        action = AlarmReceiver.ACTION_STOP
-                                        putExtra(AlarmReceiver.EXTRA_ID, alert.id)
-                                    }
-                                )
-                            },
-                            colors = ButtonDefaults.buttonColors(containerColor = accentColor),
-                            modifier = Modifier.height(64.dp)
-                        ) {
-                            Text("STOP", color = onAccent, fontSize = 20.sp, fontWeight = FontWeight.Bold)
+                                }
+                            )
                         }
                     }
                 }
@@ -607,15 +646,25 @@ fun StandByRootScreen(
 
 @Composable
 private fun PillAction(label: String, color: Color, enabled: Boolean = true, onClick: () -> Unit) {
-    Text(
-        text = label,
-        color = color,
-        fontSize = 13.sp,
-        fontWeight = FontWeight.Medium,
+    val haptic = LocalHapticFeedback.current
+    Box(
         modifier = Modifier
-            .clickable(enabled = enabled) { onClick() }
-            .padding(horizontal = 6.dp, vertical = 4.dp)
-    )
+            .heightIn(min = 38.dp)
+            .clip(RoundedCornerShape(LumeRadius.Pill))
+            .clickable(enabled = enabled) {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(horizontal = 10.dp, vertical = 6.dp),
+        contentAlignment = Alignment.Center
+    ) {
+        Text(
+            text = label,
+            color = color,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold
+        )
+    }
 }
 
 @Composable
@@ -628,61 +677,77 @@ private fun FaceAndColorPickerOverlay(
     onPickBeat: (BeatMode) -> Unit,
     onClose: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     val activeAccent = Color(selectedAccent)
-    val onAccent = LumeColors.onAccentColor(activeAccent)
 
     Box(
         modifier = Modifier
             .fillMaxSize()
-            .background(Color(0xE8000000))
-            .padding(20.dp),
+            .background(LumeColors.ScrimOverlay)
+            .padding(LumeSpace.Xl),
         contentAlignment = Alignment.Center
     ) {
         Column(
             modifier = Modifier
                 .fillMaxWidth(0.92f)
-                .clip(RoundedCornerShape(24.dp))
+                .clip(RoundedCornerShape(LumeRadius.Overlay))
                 .background(LumeColors.CardSurface)
-                .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(24.dp))
-                .padding(18.dp),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+                .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(LumeRadius.Overlay))
+                .padding(LumeSpace.Xl),
+            verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
         ) {
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                Text("Customize Lume", color = LumeColors.TextPrimary, fontSize = 18.sp, fontWeight = FontWeight.Bold)
-                Box(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(activeAccent)
-                        .clickable { onClose() }
-                        .padding(horizontal = 18.dp, vertical = 9.dp)
-                ) {
-                    Text("DONE", color = onAccent, fontSize = 12.sp, fontWeight = FontWeight.Bold)
+                Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                    Text(
+                        text = "CUSTOMIZE DIAL",
+                        color = activeAccent,
+                        fontSize = 11.sp,
+                        letterSpacing = 1.4.sp,
+                        fontWeight = FontWeight.Bold
+                    )
+                    Text(
+                        text = selectedFace.displayName,
+                        color = LumeColors.TextPrimary,
+                        fontSize = 19.sp,
+                        fontWeight = FontWeight.Bold
+                    )
                 }
+                LumePrimaryPillButton(
+                    text = "Done",
+                    accentColor = activeAccent,
+                    height = LumeTouch.CompactTarget,
+                    onClick = onClose
+                )
             }
 
             // 9 Clock Faces Row
-            LazyRow(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            LazyRow(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
                 items(ClockFaceId.entries) { face ->
                     val active = face == selectedFace
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (active) Color(0xFF242430) else LumeColors.ElevatedSurface)
+                            .heightIn(min = LumeTouch.CompactTarget)
+                            .clip(RoundedCornerShape(LumeRadius.Chip))
+                            .background(if (active) LumeColors.SelectedSurface else LumeColors.ElevatedSurface)
                             .border(
                                 width = if (active) 2.dp else 1.dp,
                                 color = if (active) activeAccent else LumeColors.CardBorder,
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(LumeRadius.Chip)
                             )
-                            .clickable { onPickFace(face) }
-                            .padding(horizontal = 14.dp, vertical = 11.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                onPickFace(face)
+                            }
+                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = face.displayName,
-                            color = if (active) Color.White else LumeColors.TextSecondary,
+                            color = if (active) LumeColors.TextPrimary else LumeColors.TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -694,15 +759,21 @@ private fun FaceAndColorPickerOverlay(
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Md)
             ) {
-                Row(horizontalArrangement = Arrangement.spacedBy(10.dp), verticalAlignment = Alignment.CenterVertically) {
+                Row(
+                    horizontalArrangement = Arrangement.spacedBy(6.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
                     LumeColors.AccentSwatches.forEach { (_, argb) ->
                         val active = argb == selectedAccent
                         Box(
                             modifier = Modifier
-                                .size(40.dp)
-                                .clickable { onPickAccent(argb) },
+                                .size(LumeTouch.CompactTarget)
+                                .clickable {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    onPickAccent(argb)
+                                },
                             contentAlignment = Alignment.Center
                         ) {
                             Box(
@@ -712,7 +783,7 @@ private fun FaceAndColorPickerOverlay(
                                     .background(Color(argb))
                                     .border(
                                         if (active) 3.dp else 1.dp,
-                                        if (active) Color.White else Color(0xFF3E3E4A),
+                                        if (active) LumeColors.TextPrimary else LumeColors.ElevatedBorder,
                                         CircleShape
                                     )
                             )
@@ -720,33 +791,13 @@ private fun FaceAndColorPickerOverlay(
                     }
                 }
 
-                // Segmented 1Hz | 8Hz | Sweep selector
-                Row(
-                    modifier = Modifier
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(LumeColors.ElevatedSurface)
-                        .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(14.dp))
-                        .padding(3.dp),
-                    horizontalArrangement = Arrangement.spacedBy(4.dp)
-                ) {
-                    BeatMode.entries.forEach { mode ->
-                        val active = mode == selectedBeat
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(11.dp))
-                                .background(if (active) activeAccent else Color.Transparent)
-                                .clickable { onPickBeat(mode) }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
-                        ) {
-                            Text(
-                                text = mode.displayName,
-                                color = if (active) onAccent else LumeColors.TextSecondary,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
-                    }
-                }
+                LumeSegmentedTabs(
+                    labels = BeatMode.entries.map { it.displayName },
+                    selectedIndex = selectedBeat.ordinal,
+                    accentColor = activeAccent,
+                    onSelect = { idx -> onPickBeat(BeatMode.entries[idx]) },
+                    modifier = Modifier.weight(1f)
+                )
             }
         }
     }

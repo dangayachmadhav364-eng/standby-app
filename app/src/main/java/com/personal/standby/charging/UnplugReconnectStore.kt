@@ -17,13 +17,13 @@ object UnplugReconnectStore {
 
     fun recordUnplugKill(context: Context, nowMs: Long = System.currentTimeMillis()) {
         cachedLastUnplugKillMs = nowMs
-        runCatching {
+        try {
             context.applicationContext
                 .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .putLong(KEY_LAST_UNPLUG_KILL_MS, nowMs)
                 .apply()
-        }
+        } catch (_: Exception) {}
     }
 
     fun consumeAutoResumeIfWithinWindow(
@@ -40,13 +40,13 @@ object UnplugReconnectStore {
 
     fun clear(context: Context) {
         cachedLastUnplugKillMs = 0L
-        runCatching {
+        try {
             context.applicationContext
                 .getSharedPreferences(PREF_NAME, Context.MODE_PRIVATE)
                 .edit()
                 .remove(KEY_LAST_UNPLUG_KILL_MS)
                 .apply()
-        }
+        } catch (_: Exception) {}
     }
 
     private fun readLastUnplugKillMs(context: Context): Long {

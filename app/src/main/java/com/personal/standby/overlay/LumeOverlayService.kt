@@ -227,13 +227,13 @@ class LumeOverlayService : Service() {
         isRunning = true
         composeView.post {
             composeView.requestFocus()
-            runCatching {
+            try {
                 composeView.windowInsetsController?.let { ctrl ->
                     ctrl.hide(WindowInsets.Type.statusBars() or WindowInsets.Type.navigationBars())
                     ctrl.systemBarsBehavior =
                         WindowInsetsController.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
                 }
-            }
+            } catch (_: Exception) {}
         }
 
         val filter = IntentFilter().apply {
@@ -259,14 +259,14 @@ class LumeOverlayService : Service() {
         val lp = layoutParams ?: return
         if (lp.screenBrightness != level) {
             lp.screenBrightness = level
-            runCatching { windowManager.updateViewLayout(view, lp) }
+            try { windowManager.updateViewLayout(view, lp) } catch (_: Exception) {}
         }
     }
 
     override fun onDestroy() {
         isRunning = false
         if (receiverRegistered) {
-            runCatching { unregisterReceiver(powerReceiver) }
+            try { unregisterReceiver(powerReceiver) } catch (_: Exception) {}
             receiverRegistered = false
         }
         if (::keyguardMonitor.isInitialized) keyguardMonitor.stop()
@@ -274,7 +274,7 @@ class LumeOverlayService : Service() {
         if (::mediaBridge.isInitialized) mediaBridge.stop()
 
         overlayView?.let { view ->
-            runCatching { windowManager.removeViewImmediate(view) }
+            try { windowManager.removeViewImmediate(view) } catch (_: Exception) {}
         }
         overlayView = null
         layoutParams = null

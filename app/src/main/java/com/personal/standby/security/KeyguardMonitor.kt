@@ -56,7 +56,7 @@ class KeyguardMonitor(context: Context) {
 
     fun stop() {
         if (!started) return
-        runCatching { appContext.unregisterReceiver(lockReceiver) }
+        try { appContext.unregisterReceiver(lockReceiver) } catch (_: Exception) {}
         started = false
     }
 

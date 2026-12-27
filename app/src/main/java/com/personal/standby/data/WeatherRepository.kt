@@ -4,17 +4,21 @@ import android.Manifest
 import android.annotation.SuppressLint
 import android.content.Context
 import android.content.pm.PackageManager
+import android.location.Geocoder
 import android.location.LocationManager
 import androidx.core.content.ContextCompat
 import com.personal.standby.BuildConfig
 import com.personal.standby.prefs.StandByPreferences
-import kotlin.math.roundToInt
+import com.personal.standby.security.SafeNetworkGuard
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.first
+import kotlinx.coroutines.suspendCancellableCoroutine
 import kotlinx.coroutines.withContext
+import kotlinx.coroutines.withTimeoutOrNull
 import org.json.JSONObject
-import com.personal.standby.security.SafeNetworkGuard
 import java.util.Locale
+import kotlin.coroutines.resume
+import kotlin.math.roundToInt
 
 data class HourlyWeatherPoint(
     val hourLabel: String,
@@ -72,7 +76,16 @@ class WeatherRepository(
                 return@withContext cached
             }
 
-            val (lat, lon) = resolveCoordinates(settings.weatherLat, settings.weatherLon)
+            val (lat, lon, hasLiveLocation) = resolveCoordinates(settings.weatherLat, settings.weatherLon)
+            val resolvedCity = if (hasLiveLocation) {
+                resolveCityName(lat, lon) ?: settings.weatherCityLabel
+            } else {
+                settings.weatherCityLabel
+            }
+            if (resolvedCity != settings.weatherCityLabel && resolvedCity.isNotBlank()) {
+                prefs.setWeatherLocation(lat, lon, resolvedCity)
+            }
+
             val urlStr = String.format(
                 Locale.US,
                 "https://api.open-meteo.com/v1/forecast?latitude=%.4f&longitude=%.4f&current=temperature_2m,apparent_temperature,weather_code&hourly=temperature_2m,weather_code&forecast_days=1&timezone=auto",
@@ -92,26 +105,49 @@ class WeatherRepository(
 
             if (!freshJson.isNullOrBlank()) {
                 prefs.setCachedWeather(freshJson, now)
-                parseWeatherJson(freshJson, settings.weatherCityLabel, now) ?: cached
+                parseWeatherJson(freshJson, resolvedCity, now) ?: cached
             } else {
                 cached
             }
         }
 
     @SuppressLint("MissingPermission")
-    private fun resolveCoordinates(fallbackLat: Double, fallbackLon: Double): Pair<Double, Double> {
+    private fun resolveCoordinates(fallbackLat: Double, fallbackLon: Double): Triple<Double, Double, Boolean> {
         val granted = ContextCompat.checkSelfPermission(
             context,
             Manifest.permission.ACCESS_COARSE_LOCATION
         ) == PackageManager.PERMISSION_GRANTED
-        if (!granted) return fallbackLat to fallbackLon
+        if (!granted) return Triple(fallbackLat, fallbackLon, false)
 
-        return runCatching {
+        return try {
             val lm = context.getSystemService(Context.LOCATION_SERVICE) as LocationManager
             val loc = lm.getLastKnownLocation(LocationManager.NETWORK_PROVIDER)
                 ?: lm.getLastKnownLocation(LocationManager.PASSIVE_PROVIDER)
-            if (loc != null) loc.latitude to loc.longitude else fallbackLat to fallbackLon
-        }.getOrDefault(fallbackLat to fallbackLon)
+            if (loc != null) Triple(loc.latitude, loc.longitude, true)
+            else Triple(fallbackLat, fallbackLon, false)
+        } catch (_: Exception) {
+            Triple(fallbackLat, fallbackLon, false)
+        }
+    }
+
+    private suspend fun resolveCityName(lat: Double, lon: Double): String? {
+        if (!Geocoder.isPresent()) return null
+        return withTimeoutOrNull(2_000L) {
+            suspendCancellableCoroutine { cont ->
+                try {
+                    val geocoder = Geocoder(context, Locale.getDefault())
+                    geocoder.getFromLocation(lat, lon, 1) { addresses ->
+                        val addr = addresses.firstOrNull()
+                        val name = addr?.locality?.takeIf { it.isNotBlank() }
+                            ?: addr?.subAdminArea?.takeIf { it.isNotBlank() }
+                            ?: addr?.adminArea?.takeIf { it.isNotBlank() }
+                        if (cont.isActive) cont.resume(name)
+                    }
+                } catch (_: Exception) {
+                    if (cont.isActive) cont.resume(null)
+                }
+            }
+        }
     }
 
     private fun parseWeatherJson(
@@ -170,5 +206,4 @@ class WeatherRepository(
             )
         }.getOrNull()
     }
-
 }

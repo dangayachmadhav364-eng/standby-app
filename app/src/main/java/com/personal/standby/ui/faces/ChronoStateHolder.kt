@@ -5,6 +5,7 @@ import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateListOf
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
+import com.personal.standby.prefs.BeatMode
 import kotlin.math.roundToInt
 
 data class ChronoLap(
@@ -34,6 +35,27 @@ object ChronoStateHolder {
         } else {
             accumulatedMs
         }
+    }
+
+    /**
+     * 12-hour chronograph totalizer position in [0.0, 12.0).
+     */
+    fun chronoHoursAt(elapsedMs: Long): Double =
+        (elapsedMs.coerceAtLeast(0L) / 3_600_000.0) % 12.0
+
+    /**
+     * 30-minute chronograph register position in [0.0, 30.0).
+     */
+    fun chronoMinutesAt(elapsedMs: Long): Double =
+        (elapsedMs.coerceAtLeast(0L) / 60_000.0) % 30.0
+
+    /**
+     * Authentic dial cadence engraving matching the user's selected BeatMode.
+     */
+    fun movementCadenceLabel(beatMode: BeatMode): String = when (beatMode) {
+        BeatMode.CONTINUOUS -> "36,000 VPH"
+        BeatMode.HIGH_BEAT_8HZ -> "28,800 VPH"
+        BeatMode.QUARTZ_1HZ -> "QUARTZ · 1HZ"
     }
 
     fun toggle(nowMs: Long = System.currentTimeMillis()) {

@@ -77,9 +77,9 @@ class AlarmScheduler(private val context: Context) {
         )
         val operation = buildReceiverPendingIntent(requestCode, label, isTimer, snoozeMinutes)
         val info = AlarmManager.AlarmClockInfo(triggerAtMillis, showIntent)
-        runCatching {
+        try {
             alarmManager.setAlarmClock(info, operation)
-        }
+        } catch (_: Exception) {}
     }
 
     private fun buildReceiverPendingIntent(

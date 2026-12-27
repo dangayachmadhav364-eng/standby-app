@@ -59,7 +59,7 @@ class AlarmRingingService : Service() {
 
     private fun startAlarmAudioAndVibration() {
         stopAlarmAudioAndVibration()
-        runCatching {
+        try {
             val uri = RingtoneManager.getDefaultUri(RingtoneManager.TYPE_ALARM)
                 ?: RingtoneManager.getDefaultUri(RingtoneManager.TYPE_NOTIFICATION)
             mediaPlayer = MediaPlayer().apply {
@@ -74,23 +74,23 @@ class AlarmRingingService : Service() {
                 prepare()
                 start()
             }
-        }
-        runCatching {
+        } catch (_: Exception) {}
+        try {
             val vm = getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as VibratorManager
             vibratorManager = vm
             vm.defaultVibrator.vibrate(
                 VibrationEffect.createWaveform(longArrayOf(0, 600, 400), 0)
             )
-        }
+        } catch (_: Exception) {}
     }
 
     private fun stopAlarmAudioAndVibration() {
-        runCatching {
+        try {
             mediaPlayer?.stop()
             mediaPlayer?.release()
-        }
+        } catch (_: Exception) {}
         mediaPlayer = null
-        runCatching { vibratorManager?.defaultVibrator?.cancel() }
+        try { vibratorManager?.defaultVibrator?.cancel() } catch (_: Exception) {}
     }
 
     private fun ensureChannel() {

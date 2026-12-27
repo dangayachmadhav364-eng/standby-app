@@ -27,7 +27,7 @@ object MediaNotificationBridge {
         runCatching { largeIconProvider?.invoke(packageName) }.getOrNull()
 
     fun notifyMediaNotificationUpdated() {
-        runCatching { mediaUpdateCallback?.invoke() }
+        try { mediaUpdateCallback?.invoke() } catch (_: Exception) {}
     }
 
     fun drawableToBitmap(drawable: Drawable): Bitmap {

@@ -36,7 +36,7 @@ class BootReceiver : BroadcastReceiver() {
         val pending = goAsync()
         CoroutineScope(Dispatchers.IO).launch {
             try {
-                runCatching {
+                try {
                     val prefs = StandByPreferences(context.applicationContext)
                     val settings = prefs.settingsFlow.first()
                     val scheduler = AlarmScheduler(context.applicationContext)
@@ -46,7 +46,7 @@ class BootReceiver : BroadcastReceiver() {
                     AlarmJsonCodec.decodeTimers(settings.timersJson)
                         .filter { it.isRunning && it.endEpochMillis > System.currentTimeMillis() }
                         .forEach { scheduler.scheduleTimer(it) }
-                }
+                } catch (_: Exception) {}
             } finally {
                 pending.finish()
             }

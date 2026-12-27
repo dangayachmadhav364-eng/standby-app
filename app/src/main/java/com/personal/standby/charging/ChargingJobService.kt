@@ -7,6 +7,7 @@ import android.app.job.JobService
 import android.content.ComponentName
 import android.content.Context
 import com.personal.standby.media.MediaControllerBridge
+import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.StandByPreferences
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -25,11 +26,21 @@ class ChargingJobService : JobService() {
     override fun onStartJob(params: JobParameters?): Boolean {
         scope.launch {
             val bridge = MediaControllerBridge(applicationContext)
-            val settings = runCatching {
+            if (bridge.isNotificationAccessGranted()) return@launch
+            val settings = try {
                 StandByPreferences(applicationContext).settingsFlow.first()
-            }.getOrNull()
-            if (!bridge.isNotificationAccessGranted() && settings?.chargingPromptEnabled == true) {
-                ChargingPromptNotifier.show(applicationContext, preferOverlay = settings.overlayLaunchEnabled)
+            } catch (_: Exception) {
+                return@launch
+            }
+            val locked = LumeLaunchRouter.isDeviceLocked(applicationContext)
+            if (locked && settings.autoLaunchWhenLocked) {
+                LumeLaunchRouter.launchOverLockScreen(applicationContext)
+            } else if (settings.chargingPromptEnabled) {
+                ChargingPromptNotifier.show(
+                    context = applicationContext,
+                    preferOverlay = settings.overlayLaunchEnabled,
+                    triggerFullScreen = false
+                )
             }
         }
         return true

@@ -11,6 +11,8 @@ import android.service.notification.NotificationListenerService
 import android.service.notification.StatusBarNotification
 import androidx.core.content.ContextCompat
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.charging.LockScreenLaunchPolicy
+import com.personal.standby.charging.PlugInAction
 import com.personal.standby.charging.UnplugReconnectStore
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.StandByPreferences
@@ -24,7 +26,7 @@ import kotlinx.coroutines.launch
 /**
  * Bound by Android once Notification Access is granted.
  * Powers:
- * 1. Instant charger plug-in prompt notifications (ACTION_POWER_CONNECTED / DISCONNECTED)
+ * 1. Instant charger plug-in auto-launch (when locked) & prompt notifications
  * 2. Tier-3 Notification LargeIcon album art fallback & live media notification updates
  * 3. MediaSessionManager.getActiveSessions(...) access for MediaControllerBridge
  */
@@ -38,9 +40,11 @@ class StandByNotificationListenerService : NotificationListenerService() {
             when (intent?.action) {
                 Intent.ACTION_POWER_CONNECTED -> {
                     serviceScope.launch {
-                        val settings = runCatching {
+                        val settings = try {
                             StandByPreferences(applicationContext).settingsFlow.first()
-                        }.getOrNull() ?: return@launch
+                        } catch (_: Exception) {
+                            return@launch
+                        }
 
                         val batteryIntent = applicationContext.registerReceiver(
                             null,
@@ -57,20 +61,50 @@ class StandByNotificationListenerService : NotificationListenerService() {
                             isWired -> settings.allowWired
                             else -> settings.allowWired || settings.allowWireless
                         }
-                        if (!allowed) return@launch
 
-                        // Under 20s reconnect after unplug killswitch -> resume immediately without asking
-                        if (UnplugReconnectStore.consumeAutoResumeIfWithinWindow(applicationContext)) {
-                            ChargingPromptNotifier.cancel(applicationContext)
-                            LumeLaunchRouter.launchForAutoResume(
-                                context = applicationContext,
-                                overlayEnabled = settings.overlayLaunchEnabled
-                            )
-                            return@launch
+                        val withinReconnect = if (allowed) {
+                            UnplugReconnectStore.consumeAutoResumeIfWithinWindow(applicationContext)
+                        } else {
+                            false
                         }
+                        val locked = LumeLaunchRouter.isDeviceLocked(applicationContext)
 
-                        if (!settings.chargingPromptEnabled) return@launch
-                        ChargingPromptNotifier.show(applicationContext, preferOverlay = settings.overlayLaunchEnabled)
+                        when (
+                            LockScreenLaunchPolicy.resolvePlugInAction(
+                                allowedByChargerType = allowed,
+                                withinReconnectWindow = withinReconnect,
+                                isDeviceLocked = locked,
+                                autoLaunchWhenLocked = settings.autoLaunchWhenLocked,
+                                chargingPromptEnabled = settings.chargingPromptEnabled
+                            )
+                        ) {
+                            PlugInAction.AUTO_RESUME_20S -> {
+                                ChargingPromptNotifier.cancel(applicationContext)
+                                LumeLaunchRouter.launchForAutoResume(
+                                    context = applicationContext,
+                                    overlayEnabled = settings.overlayLaunchEnabled
+                                )
+                            }
+                            PlugInAction.AUTO_LAUNCH_LOCKED -> {
+                                ChargingPromptNotifier.cancel(applicationContext)
+                                LumeLaunchRouter.launchOverLockScreen(applicationContext)
+                            }
+                            PlugInAction.SHOW_LOCK_SCREEN_PROMPT -> {
+                                ChargingPromptNotifier.show(
+                                    context = applicationContext,
+                                    preferOverlay = false,
+                                    triggerFullScreen = false
+                                )
+                            }
+                            PlugInAction.SHOW_UNLOCKED_PROMPT -> {
+                                ChargingPromptNotifier.show(
+                                    context = applicationContext,
+                                    preferOverlay = settings.overlayLaunchEnabled,
+                                    triggerFullScreen = false
+                                )
+                            }
+                            PlugInAction.IGNORE -> Unit
+                        }
                     }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
@@ -139,7 +173,11 @@ class StandByNotificationListenerService : NotificationListenerService() {
     private fun cleanup() {
         MediaNotificationBridge.setLargeIconProvider(null)
         if (receiverRegistered) {
-            runCatching { unregisterReceiver(powerReceiver) }
+            try {
+                unregisterReceiver(powerReceiver)
+            } catch (_: Exception) {
+                // Already unregistered
+            }
             receiverRegistered = false
         }
     }

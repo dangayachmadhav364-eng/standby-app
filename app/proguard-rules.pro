@@ -11,6 +11,7 @@
 -keep class com.personal.standby.media.StandByNotificationListenerService { *; }
 -keep class com.personal.standby.charging.ChargingJobService { *; }
 -keep class com.personal.standby.charging.DismissReceiver { *; }
+-keep class com.personal.standby.charging.LockScreenActivateReceiver { *; }
 -keep class com.personal.standby.widget.LiveClockWidgetProvider { *; }
 -keep class com.personal.standby.alarm.AlarmRingingService { *; }
 -keep class com.personal.standby.alarm.AlarmReceiver { *; }

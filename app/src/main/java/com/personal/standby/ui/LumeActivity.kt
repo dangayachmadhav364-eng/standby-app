@@ -166,7 +166,7 @@ class LumeActivity : ComponentActivity() {
     override fun onPause() {
         super.onPause()
         if (receiverRegistered) {
-            runCatching { unregisterReceiver(batteryReceiver) }
+            try { unregisterReceiver(batteryReceiver) } catch (_: Exception) {}
             receiverRegistered = false
         }
         keyguardMonitor.stop()

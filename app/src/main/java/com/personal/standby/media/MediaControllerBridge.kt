@@ -80,9 +80,9 @@ class MediaControllerBridge(private val context: Context) {
 
     fun requestListenerRebindIfPermitted() {
         if (!isNotificationAccessGranted()) return
-        runCatching {
+        try {
             NotificationListenerService.requestRebind(listenerComponent)
-        }
+        } catch (_: Exception) {}
     }
 
     fun start() {
@@ -98,12 +98,12 @@ class MediaControllerBridge(private val context: Context) {
             refreshSessions()
             return
         }
-        runCatching {
+        try {
             sessionManager.addOnActiveSessionsChangedListener(sessionsListener, listenerComponent, mainHandler)
             val controllers = sessionManager.getActiveSessions(listenerComponent)
             bindBestController(controllers)
             started = true
-        }.onFailure {
+        } catch (_: Exception) {
             _state.value = NowPlayingState(hasPermission = false)
         }
     }
@@ -113,19 +113,19 @@ class MediaControllerBridge(private val context: Context) {
             _state.value = NowPlayingState(hasPermission = false)
             return
         }
-        runCatching {
+        try {
             val controllers = sessionManager.getActiveSessions(listenerComponent)
             bindBestController(controllers)
-        }
+        } catch (_: Exception) {}
     }
 
     fun stop() {
         MediaNotificationBridge.setMediaUpdateCallback(null)
         if (!started) return
-        runCatching {
+        try {
             activeController?.unregisterCallback(controllerCallback)
             sessionManager.removeOnActiveSessionsChangedListener(sessionsListener)
-        }
+        } catch (_: Exception) {}
         activeController = null
         started = false
     }
@@ -169,7 +169,7 @@ class MediaControllerBridge(private val context: Context) {
 
     fun pause() {
         val ctrl = activeController ?: return
-        runCatching { ctrl.transportControls.pause() }
+        try { ctrl.transportControls.pause() } catch (_: Exception) {}
     }
 
     fun next() {
@@ -216,12 +216,12 @@ class MediaControllerBridge(private val context: Context) {
     }
 
     private fun dispatchSystemMediaKey(keyCode: Int) {
-        runCatching {
+        try {
             val am = appContext.getSystemService(Context.AUDIO_SERVICE) as AudioManager
             val now = SystemClock.uptimeMillis()
             am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_DOWN, keyCode, 0))
             am.dispatchMediaKeyEvent(KeyEvent(now, now, KeyEvent.ACTION_UP, keyCode, 0))
-        }
+        } catch (_: Exception) {}
     }
 
     private fun bindBestController(controllers: List<MediaController>) {
@@ -233,9 +233,9 @@ class MediaControllerBridge(private val context: Context) {
         } ?: controllers.firstOrNull()
 
         if (activeController?.sessionToken != chosen?.sessionToken) {
-            runCatching { activeController?.unregisterCallback(controllerCallback) }
+            try { activeController?.unregisterCallback(controllerCallback) } catch (_: Exception) {}
             activeController = chosen
-            runCatching { chosen?.registerCallback(controllerCallback, mainHandler) }
+            try { chosen?.registerCallback(controllerCallback, mainHandler) } catch (_: Exception) {}
         }
         publishFromController()
     }

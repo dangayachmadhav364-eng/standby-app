@@ -51,6 +51,7 @@ data class StandBySettings(
     val allowWired: Boolean = true,
     val allowWireless: Boolean = true,
     val chargingPromptEnabled: Boolean = true,
+    val autoLaunchWhenLocked: Boolean = true,
     val selectedFace: ClockFaceId = ClockFaceId.CHRONOGRAPH,
     val beatMode: BeatMode = BeatMode.CONTINUOUS,
     val accentColorArgb: Long = 0xFFFF5500L,
@@ -84,6 +85,7 @@ class StandByPreferences(private val context: Context) {
         val ALLOW_WIRED = booleanPreferencesKey("allow_wired")
         val ALLOW_WIRELESS = booleanPreferencesKey("allow_wireless")
         val CHARGING_PROMPT = booleanPreferencesKey("charging_prompt_enabled")
+        val AUTO_LAUNCH_WHEN_LOCKED = booleanPreferencesKey("auto_launch_when_locked")
         val SELECTED_FACE = stringPreferencesKey("selected_face")
         val BEAT_MODE = stringPreferencesKey("beat_mode")
         val ACCENT_COLOR = longPreferencesKey("accent_color_argb")
@@ -116,6 +118,7 @@ class StandByPreferences(private val context: Context) {
             allowWired = prefs[Keys.ALLOW_WIRED] ?: true,
             allowWireless = prefs[Keys.ALLOW_WIRELESS] ?: true,
             chargingPromptEnabled = prefs[Keys.CHARGING_PROMPT] ?: true,
+            autoLaunchWhenLocked = prefs[Keys.AUTO_LAUNCH_WHEN_LOCKED] ?: true,
             selectedFace = prefs[Keys.SELECTED_FACE]?.let {
                 runCatching { ClockFaceId.valueOf(it) }.getOrNull()
             } ?: ClockFaceId.CHRONOGRAPH,
@@ -164,6 +167,10 @@ class StandByPreferences(private val context: Context) {
 
     suspend fun setChargingPromptEnabled(enabled: Boolean) {
         context.dataStore.edit { it[Keys.CHARGING_PROMPT] = enabled }
+    }
+
+    suspend fun setAutoLaunchWhenLocked(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.AUTO_LAUNCH_WHEN_LOCKED] = enabled }
     }
 
     suspend fun setSelectedFace(face: ClockFaceId) {

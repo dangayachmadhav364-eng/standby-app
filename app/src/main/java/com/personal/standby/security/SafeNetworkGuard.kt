@@ -221,6 +221,54 @@ object SafeNetworkGuard {
     }
 
     /**
+     * Fetches a single HTTPS redirect Location header (301/302/303/307/308) with SSRF IP checks
+     * and host allowlisting, without downloading any response body.
+     */
+    fun fetchRedirectLocation(
+        urlString: String,
+        connectTimeoutMs: Int = 5000,
+        readTimeoutMs: Int = 5000,
+        userAgent: String = "LumeAndroid/2.6",
+        allowedHosts: Set<String>,
+        resolver: (String) -> Array<InetAddress> = { InetAddress.getAllByName(it) }
+    ): String? {
+        val uri = try {
+            URI(urlString.trim())
+        } catch (_: Exception) {
+            return null
+        }
+        if (!isValidHttpsUri(uri)) return null
+        val host = uri.host?.lowercase() ?: return null
+        if (host !in allowedHosts) return null
+        if (!isHostPubliclyRoutable(host, resolver)) return null
+
+        val conn = try {
+            (URL(uri.toString()).openConnection() as HttpURLConnection).apply {
+                requestMethod = "HEAD"
+                connectTimeout = connectTimeoutMs
+                readTimeout = readTimeoutMs
+                instanceFollowRedirects = false
+                setRequestProperty("User-Agent", userAgent)
+            }
+        } catch (_: Exception) {
+            return null
+        }
+
+        return try {
+            val code = conn.responseCode
+            if (code in setOf(301, 302, 303, 307, 308)) {
+                conn.getHeaderField("Location")?.trim()?.takeIf { it.isNotEmpty() }
+            } else {
+                null
+            }
+        } catch (_: Exception) {
+            null
+        } finally {
+            conn.disconnect()
+        }
+    }
+
+    /**
      * Safely decodes an image byte array with dimension bounds check and downsampling to [maxDim].
      */
     fun decodeBoundedBitmap(bytes: ByteArray, maxDim: Int = 320): Bitmap? {

@@ -34,7 +34,7 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
 
     companion object {
         fun refreshAll(context: Context) {
-            runCatching {
+            try {
                 val manager = AppWidgetManager.getInstance(context)
                 val ids = manager.getAppWidgetIds(
                     ComponentName(context, LiveClockWidgetProvider::class.java)
@@ -42,7 +42,7 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
                 if (ids.isNotEmpty()) {
                     LiveClockWidgetProvider().onUpdate(context, manager, ids)
                 }
-            }
+            } catch (_: Exception) {}
         }
     }
 }

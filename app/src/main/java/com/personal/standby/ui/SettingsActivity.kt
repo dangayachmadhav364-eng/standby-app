@@ -26,6 +26,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
@@ -39,16 +40,15 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Slider
 import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Switch
-import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
-import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableIntStateOf
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
 import androidx.compose.runtime.setValue
@@ -56,7 +56,9 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -67,9 +69,9 @@ import androidx.lifecycle.LifecycleEventObserver
 import androidx.lifecycle.compose.LocalLifecycleOwner
 import com.personal.standby.BuildConfig
 import com.personal.standby.charging.ChargingJobService
+import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.data.ReleaseInfo
 import com.personal.standby.data.ReleaseUpdateChecker
-import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.BeatMode
@@ -77,9 +79,18 @@ import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.prefs.TimeFormatMode
+import com.personal.standby.ui.components.LumePrimaryPillButton
+import com.personal.standby.ui.components.LumeSecondaryPillButton
+import com.personal.standby.ui.components.LumeSegmentedTabs
+import com.personal.standby.ui.components.LumeStatusBadge
+import com.personal.standby.ui.components.lumeSwitchColors
 import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
+import com.personal.standby.ui.theme.LumeRadius
+import com.personal.standby.ui.theme.LumeSpace
+import com.personal.standby.ui.theme.LumeTouch
 import com.personal.standby.widget.LiveClockWidgetProvider
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 
 class SettingsActivity : ComponentActivity() {
@@ -109,26 +120,42 @@ class SettingsActivity : ComponentActivity() {
                         )
                     },
                     onOpenDreamSettings = {
-                        runCatching { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS)) }
+                        try { startActivity(Intent(Settings.ACTION_DREAM_SETTINGS)) } catch (_: Exception) {}
                     },
                     onOpenNotificationAccess = {
-                        runCatching { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) }
+                        try { startActivity(Intent(Settings.ACTION_NOTIFICATION_LISTENER_SETTINGS)) } catch (_: Exception) {}
                     },
                     onOpenExactAlarmSettings = {
-                        runCatching { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) }
+                        try { startActivity(Intent(Settings.ACTION_REQUEST_SCHEDULE_EXACT_ALARM)) } catch (_: Exception) {}
                     },
                     onOpenOverlayPermission = {
                         val intent = Intent(
                             Settings.ACTION_MANAGE_OVERLAY_PERMISSION,
                             Uri.parse("package:$packageName")
                         )
-                        runCatching { startActivity(intent) }
+                        try { startActivity(intent) } catch (_: Exception) {}
+                    },
+                    onOpenFullScreenIntentSettings = {
+                        val intent = Intent(
+                            Settings.ACTION_MANAGE_APP_USE_FULL_SCREEN_INTENT,
+                            Uri.parse("package:$packageName")
+                        )
+                        try {
+                            startActivity(intent)
+                        } catch (_: Exception) {
+                            try {
+                                startActivity(
+                                    Intent(Settings.ACTION_APP_NOTIFICATION_SETTINGS)
+                                        .putExtra(Settings.EXTRA_APP_PACKAGE, packageName)
+                                )
+                            } catch (_: Exception) {}
+                        }
                     },
                     onOpenBatterySettings = {
                         val intent = Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS).apply {
                             data = Uri.fromParts("package", packageName, null)
                         }
-                        runCatching { startActivity(intent) }
+                        try { startActivity(intent) } catch (_: Exception) {}
                         Toast.makeText(this, "Tap Battery -> Unrestricted", Toast.LENGTH_LONG).show()
                     }
                 )
@@ -143,15 +170,29 @@ class SettingsActivity : ComponentActivity() {
     }
 }
 
-private data class PermissionStatus(
+internal data class PermissionStatus(
     val notifications: Boolean,
     val listener: Boolean,
     val calendar: Boolean,
     val location: Boolean,
     val exactAlarms: Boolean,
     val overlay: Boolean,
+    val fullScreenIntent: Boolean,
     val batteryUnrestricted: Boolean
-)
+) {
+    val totalCount: Int get() = 8
+    val readyCount: Int
+        get() = listOf(
+            notifications,
+            listener,
+            calendar,
+            location,
+            exactAlarms,
+            overlay,
+            fullScreenIntent,
+            batteryUnrestricted
+        ).count { it }
+}
 
 private fun readPermissionStatus(context: Context): PermissionStatus {
     val notif = ChargingPromptNotifier.hasNotificationPermission(context)
@@ -163,9 +204,10 @@ private fun readPermissionStatus(context: Context): PermissionStatus {
     val am = context.getSystemService(Context.ALARM_SERVICE) as AlarmManager
     val exact = am.canScheduleExactAlarms()
     val overlay = LumeLaunchRouter.canDrawOverlays(context)
+    val fsi = LumeLaunchRouter.canUseFullScreenIntent(context)
     val pm = context.getSystemService(Context.POWER_SERVICE) as PowerManager
     val battery = pm.isIgnoringBatteryOptimizations(context.packageName)
-    return PermissionStatus(notif, listener, cal, loc, exact, overlay, battery)
+    return PermissionStatus(notif, listener, cal, loc, exact, overlay, fsi, battery)
 }
 
 @Composable
@@ -176,15 +218,16 @@ private fun LumeSettingsScreen(
     onOpenNotificationAccess: () -> Unit,
     onOpenExactAlarmSettings: () -> Unit,
     onOpenOverlayPermission: () -> Unit,
+    onOpenFullScreenIntentSettings: () -> Unit,
     onOpenBatterySettings: () -> Unit
 ) {
     val context = LocalContext.current
+    val haptic = LocalHapticFeedback.current
     val lifecycleOwner = LocalLifecycleOwner.current
     val settings by prefs.settingsFlow.collectAsState(initial = StandBySettings())
     val scope = rememberCoroutineScope()
 
     val accent = Color(settings.accentColorArgb)
-    val onAccent = LumeColors.onAccentColor(accent)
 
     var refreshTick by remember { mutableIntStateOf(0) }
     DisposableEffect(lifecycleOwner) {
@@ -218,11 +261,13 @@ private fun LumeSettingsScreen(
         contract = ActivityResultContracts.OpenDocumentTree()
     ) { uri ->
         if (uri != null) {
-            runCatching {
+            try {
                 context.contentResolver.takePersistableUriPermission(
                     uri,
                     Intent.FLAG_GRANT_READ_URI_PERMISSION
                 )
+            } catch (_: Exception) {
+                // Ignore if provider does not support persistable permissions
             }
             scope.launch { prefs.setPhotoTreeUri(uri.toString()) }
         }
@@ -239,8 +284,8 @@ private fun LumeSettingsScreen(
             .statusBarsPadding()
             .navigationBarsPadding()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 20.dp, vertical = 16.dp),
-        verticalArrangement = Arrangement.spacedBy(16.dp)
+            .padding(horizontal = LumeSpace.Xl, vertical = LumeSpace.Lg),
+        verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
     ) {
         // Header
         Row(
@@ -248,7 +293,7 @@ private fun LumeSettingsScreen(
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
-            Column(modifier = Modifier.weight(1f)) {
+            Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Lume", color = LumeColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text(
                     "OLED horology · 9 dials, widgets, media & alarms",
@@ -256,16 +301,10 @@ private fun LumeSettingsScreen(
                     fontSize = 13.sp
                 )
             }
-            Text(
+            LumeStatusBadge(
                 text = "v${BuildConfig.VERSION_NAME}",
-                color = LumeColors.TextSecondary,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Bold,
-                modifier = Modifier
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(LumeColors.ElevatedSurface)
-                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
-                    .padding(horizontal = 10.dp, vertical = 5.dp)
+                fgColor = LumeColors.TextSecondary,
+                bgColor = LumeColors.ElevatedSurface
             )
         }
 
@@ -274,11 +313,11 @@ private fun LumeSettingsScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(20.dp))
-                    .background(Color(0xFF1A1614))
-                    .border(1.5.dp, accent, RoundedCornerShape(20.dp))
-                    .padding(16.dp),
-                verticalArrangement = Arrangement.spacedBy(8.dp)
+                    .clip(RoundedCornerShape(LumeRadius.Card))
+                    .background(LumeColors.ElevatedSurface)
+                    .border(1.5.dp, accent, RoundedCornerShape(LumeRadius.Card))
+                    .padding(LumeSpace.Lg),
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -308,73 +347,67 @@ private fun LumeSettingsScreen(
                     Text(
                         text = update.notesPreview,
                         color = LumeColors.TextSecondary,
-                        fontSize = 12.sp,
+                        fontSize = 12.5.sp,
                         maxLines = 2
                     )
                 }
-                Box(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(42.dp)
-                        .clip(RoundedCornerShape(999.dp))
-                        .background(accent)
-                        .clickable {
-                            val targetUrl = update.releasePageUrl
-                            runCatching {
-                                context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
-                            }
-                        },
-                    contentAlignment = Alignment.Center
-                ) {
-                    Text("Open GitHub Release", color = onAccent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                }
+                LumePrimaryPillButton(
+                    text = "Open GitHub Release",
+                    accentColor = accent,
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = {
+                        val targetUrl = update.releasePageUrl
+                        try {
+                            context.startActivity(Intent(Intent.ACTION_VIEW, Uri.parse(targetUrl)))
+                        } catch (_: Exception) {
+                            // Ignore if no browser handler is available
+                        }
+                    }
+                )
             }
         }
 
         // Primary CTA
-        Box(
-            modifier = Modifier
-                .fillMaxWidth()
-                .height(52.dp)
-                .clip(RoundedCornerShape(999.dp))
-                .background(accent)
-                .clickable { onLaunchLume(settings.overlayLaunchEnabled) },
-            contentAlignment = Alignment.Center
-        ) {
-            Text(
-                text = if (settings.overlayLaunchEnabled && perms.overlay) "Launch Lume (Overlay)" else "Launch Lume",
-                color = onAccent,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold
-            )
-        }
+        LumePrimaryPillButton(
+            text = if (settings.overlayLaunchEnabled && perms.overlay) "Launch Lume (Overlay)" else "Launch Lume",
+            accentColor = accent,
+            height = LumeTouch.PrimaryCtaHeight,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = { onLaunchLume(settings.overlayLaunchEnabled) }
+        )
 
-        // CARD 1: DIAL, MOVEMENT & DISPLAY
-        SettingsCard(title = "DIAL & MOVEMENT") {
+        // CARD 1: DIAL & APPEARANCE
+        SettingsCard(title = "DIAL & APPEARANCE") {
             // Direct 9-Face Chip Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
                     .horizontalScroll(rememberScrollState()),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
             ) {
                 ClockFaceId.entries.forEach { face ->
                     val selected = face == settings.selectedFace
                     Box(
                         modifier = Modifier
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(if (selected) Color(0xFF242430) else LumeColors.ElevatedSurface)
+                            .heightIn(min = LumeTouch.CompactTarget)
+                            .clip(RoundedCornerShape(LumeRadius.Chip))
+                            .background(if (selected) LumeColors.SelectedSurface else LumeColors.ElevatedSurface)
                             .border(
                                 width = if (selected) 2.dp else 1.dp,
                                 color = if (selected) accent else LumeColors.CardBorder,
-                                shape = RoundedCornerShape(14.dp)
+                                shape = RoundedCornerShape(LumeRadius.Chip)
                             )
-                            .clickable { scope.launch { prefs.setSelectedFace(face) } }
-                            .padding(horizontal = 15.dp, vertical = 11.dp)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scope.launch { prefs.setSelectedFace(face) }
+                            }
+                            .padding(horizontal = 15.dp, vertical = 10.dp),
+                        contentAlignment = Alignment.Center
                     ) {
                         Text(
                             text = face.displayName,
-                            color = if (selected) Color.White else LumeColors.TextSecondary,
+                            color = if (selected) LumeColors.TextPrimary else LumeColors.TextSecondary,
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold
                         )
@@ -382,10 +415,7 @@ private fun LumeSettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Text("Accent Color", color = Color(0xFFB8B8C4), fontSize = 13.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-
+            SectionLabel("Accent Color")
             Row(
                 modifier = Modifier.fillMaxWidth(),
                 horizontalArrangement = Arrangement.SpaceBetween,
@@ -395,8 +425,11 @@ private fun LumeSettingsScreen(
                     val selected = argb == settings.accentColorArgb
                     Box(
                         modifier = Modifier
-                            .size(44.dp)
-                            .clickable { scope.launch { prefs.setAccentColor(argb) } },
+                            .size(LumeTouch.CompactTarget)
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                scope.launch { prefs.setAccentColor(argb) }
+                            },
                         contentAlignment = Alignment.Center
                     ) {
                         Box(
@@ -406,7 +439,7 @@ private fun LumeSettingsScreen(
                                 .background(Color(argb))
                                 .border(
                                     if (selected) 3.dp else 1.dp,
-                                    if (selected) Color.White else Color(0xFF383846),
+                                    if (selected) LumeColors.TextPrimary else LumeColors.ElevatedBorder,
                                     CircleShape
                                 )
                         )
@@ -414,61 +447,97 @@ private fun LumeSettingsScreen(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Text("Second Hand Movement", color = Color(0xFFB8B8C4), fontSize = 13.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            SegmentedBar(
+            SectionLabel("Second Hand Movement")
+            LumeSegmentedTabs(
                 labels = BeatMode.entries.map { it.displayName },
                 selectedIndex = settings.beatMode.ordinal,
-                accent = accent,
-                onAccent = onAccent,
-                onSelect = { idx -> scope.launch { prefs.setBeatMode(BeatMode.entries[idx]) } }
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setBeatMode(BeatMode.entries[idx]) } },
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Text("Time Format (Digital & World Time)", color = Color(0xFFB8B8C4), fontSize = 13.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            SegmentedBar(
+            SectionLabel("Time Format (Digital & World Time)")
+            LumeSegmentedTabs(
                 labels = TimeFormatMode.entries.map { it.displayName },
                 selectedIndex = settings.timeFormatMode.ordinal,
-                accent = accent,
-                onAccent = onAccent,
-                onSelect = { idx -> scope.launch { prefs.setTimeFormatMode(TimeFormatMode.entries[idx]) } }
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setTimeFormatMode(TimeFormatMode.entries[idx]) } },
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Text("Weather Temperature Unit", color = Color(0xFFB8B8C4), fontSize = 13.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            SegmentedBar(
+            SectionLabel("Weather Temperature Unit")
+            LumeSegmentedTabs(
                 labels = listOf("Celsius (°C)", "Fahrenheit (°F)"),
                 selectedIndex = if (settings.useFahrenheit) 1 else 0,
-                accent = accent,
-                onAccent = onAccent,
-                onSelect = { idx -> scope.launch { prefs.setUseFahrenheit(idx == 1) } }
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setUseFahrenheit(idx == 1) } },
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(14.dp))
-            Text("Default Start Page", color = Color(0xFFB8B8C4), fontSize = 13.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            SegmentedBar(
+            SectionLabel("Default Start Page")
+            LumeSegmentedTabs(
                 labels = LumeColors.PageLabels,
                 selectedIndex = settings.defaultPage,
-                accent = accent,
-                onAccent = onAccent,
-                onSelect = { idx -> scope.launch { prefs.setDefaultPage(idx) } }
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setDefaultPage(idx) } },
+                modifier = Modifier.fillMaxWidth()
             )
 
-            Spacer(modifier = Modifier.height(12.dp))
-            HorizontalDivider(color = LumeColors.Divider)
+            SectionLabel("World Time Cities (tap to cycle)")
+            val worldCities = remember(settings.worldTimeCitiesCsv) {
+                WorldTimeCatalog.resolveCities(settings.worldTimeCitiesCsv)
+            }
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+            ) {
+                worldCities.forEachIndexed { idx, city ->
+                    Box(
+                        modifier = Modifier
+                            .weight(1f)
+                            .height(LumeTouch.CompactTarget)
+                            .clip(RoundedCornerShape(LumeRadius.Control))
+                            .background(LumeColors.ElevatedSurface)
+                            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Control))
+                            .clickable {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                val nextCsv = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
+                                scope.launch { prefs.setWorldTimeCitiesCsv(nextCsv) }
+                            },
+                        contentAlignment = Alignment.Center
+                    ) {
+                        Text(city.code, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                }
+            }
 
-            OledToggleRow("Ambient Album-Art Glow (Media)", settings.ambientAlbumGlowEnabled, accent) {
-                scope.launch { prefs.setAmbientAlbumGlowEnabled(it) }
+            Spacer(modifier = Modifier.height(LumeSpace.Md))
+            LumeSecondaryPillButton(
+                text = if (settings.photoTreeUri.isBlank()) "Choose Photo Slideshow Folder"
+                else "Change Photo Slideshow Folder (Configured)",
+                height = LumeTouch.CompactTarget,
+                modifier = Modifier.fillMaxWidth(),
+                onClick = { folderPicker.launch(null) }
+            )
+        }
+
+        // CARD 2: BEDSIDE & CHARGING BEHAVIOR
+        SettingsCard(title = "BEDSIDE & CHARGING") {
+            OledToggleRow("Auto-Launch on Plug-In (When Locked)", settings.autoLaunchWhenLocked, accent) { enabled ->
+                scope.launch { prefs.setAutoLaunchWhenLocked(enabled) }
+                if (enabled && !perms.overlay && !perms.fullScreenIntent) {
+                    Toast.makeText(context, "Grant Appear on Top or Full-Screen Lock Launch", Toast.LENGTH_LONG).show()
+                    onOpenFullScreenIntentSettings()
+                }
             }
-            OledToggleRow("Auto-Fade Bedside HUD (4s)", settings.autoFadeHudEnabled, accent) {
-                scope.launch { prefs.setAutoFadeHudEnabled(it) }
+            OledToggleRow("Prompt on Charger Plug-In", settings.chargingPromptEnabled, accent) {
+                scope.launch { prefs.setChargingPromptEnabled(it) }
             }
-            OledToggleRow("Force Landscape in Screen Saver", settings.forceLandscapeDreamEnabled, accent) {
-                scope.launch { prefs.setForceLandscapeDreamEnabled(it) }
+            OledToggleRow("Allow Wired Charging (USB / AC)", settings.allowWired, accent) {
+                scope.launch { prefs.setAllowWired(it) }
+            }
+            OledToggleRow("Allow Wireless Charging", settings.allowWireless, accent) {
+                scope.launch { prefs.setAllowWireless(it) }
             }
             OledToggleRow("Overlay Mode (Skip Screen Time)", settings.overlayLaunchEnabled, accent) { enabled ->
                 scope.launch {
@@ -480,14 +549,15 @@ private fun LumeSettingsScreen(
                     onOpenOverlayPermission()
                 }
             }
-            OledToggleRow("Prompt on Charger Plug-In", settings.chargingPromptEnabled, accent) {
-                scope.launch { prefs.setChargingPromptEnabled(it) }
+            HorizontalDivider(color = LumeColors.Divider, modifier = Modifier.padding(vertical = LumeSpace.Xs))
+            OledToggleRow("Ambient Album-Art Glow (Media)", settings.ambientAlbumGlowEnabled, accent) {
+                scope.launch { prefs.setAmbientAlbumGlowEnabled(it) }
             }
-            OledToggleRow("Allow Wired Charging (USB / AC)", settings.allowWired, accent) {
-                scope.launch { prefs.setAllowWired(it) }
+            OledToggleRow("Auto-Fade Bedside HUD (4s)", settings.autoFadeHudEnabled, accent) {
+                scope.launch { prefs.setAutoFadeHudEnabled(it) }
             }
-            OledToggleRow("Allow Wireless Charging", settings.allowWireless, accent) {
-                scope.launch { prefs.setAllowWireless(it) }
+            OledToggleRow("Force Landscape in Screen Saver", settings.forceLandscapeDreamEnabled, accent) {
+                scope.launch { prefs.setForceLandscapeDreamEnabled(it) }
             }
             OledToggleRow("OLED Burn-In Protection (+/-4px drift)", settings.burnInProtectionEnabled, accent) {
                 scope.launch { prefs.setBurnInProtectionEnabled(it) }
@@ -500,11 +570,11 @@ private fun LumeSettingsScreen(
             }
 
             if (settings.nightModeEnabled) {
-                Column(modifier = Modifier.padding(top = 4.dp)) {
+                Column(modifier = Modifier.padding(top = LumeSpace.Xs)) {
                     Text(
                         text = "Night Mode threshold: ${settings.nightModeLuxThreshold.toInt()} lux",
                         color = LumeColors.TextSecondary,
-                        fontSize = 12.sp
+                        fontSize = 12.5.sp
                     )
                     Slider(
                         value = settings.nightModeLuxThreshold,
@@ -513,64 +583,25 @@ private fun LumeSettingsScreen(
                         colors = SliderDefaults.colors(
                             thumbColor = accent,
                             activeTrackColor = accent,
-                            inactiveTrackColor = Color(0xFF282834)
+                            inactiveTrackColor = LumeColors.SwitchUncheckedTrack
                         )
                     )
                 }
             }
-
-
-            Spacer(modifier = Modifier.height(10.dp))
-            Text("World Time Cities (tap to cycle)", color = Color(0xFFB8B8C4), fontSize = 13.sp)
-            Spacer(modifier = Modifier.height(8.dp))
-            val worldCities = remember(settings.worldTimeCitiesCsv) {
-                WorldTimeCatalog.resolveCities(settings.worldTimeCitiesCsv)
-            }
-            Row(
-                modifier = Modifier.fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(8.dp)
-            ) {
-                worldCities.forEachIndexed { idx, city ->
-                    Box(
-                        modifier = Modifier
-                            .weight(1f)
-                            .clip(RoundedCornerShape(12.dp))
-                            .background(LumeColors.ElevatedSurface)
-                            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(12.dp))
-                            .clickable {
-                                val nextCsv = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
-                                scope.launch { prefs.setWorldTimeCitiesCsv(nextCsv) }
-                            }
-                            .padding(vertical = 10.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Text(city.code, color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
-                    }
-                }
-            }
-            Spacer(modifier = Modifier.height(10.dp))
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(LumeColors.ElevatedSurface)
-                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
-                    .clickable { folderPicker.launch(null) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = if (settings.photoTreeUri.isBlank()) "Choose Photo Slideshow Folder"
-                    else "Change Photo Slideshow Folder (Configured)",
-                    color = LumeColors.TextPrimary,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.SemiBold
-                )
-            }
         }
 
-        // CARD 2: PERMISSIONS & ACTIVATION
-        SettingsCard(title = "ACTIVATION & PERMISSIONS") {
+        // CARD 3: ACTIVATION & PERMISSIONS (with live readiness summary badge)
+        val allReady = perms.readyCount == perms.totalCount
+        SettingsCard(
+            title = "ACTIVATION & PERMISSIONS",
+            trailingBadge = {
+                LumeStatusBadge(
+                    text = "${perms.readyCount}/${perms.totalCount} READY",
+                    fgColor = if (allReady) LumeColors.ReadyGreen else LumeColors.SetupAmber,
+                    bgColor = if (allReady) LumeColors.ReadyGreenBg else LumeColors.SetupAmberBg
+                )
+            }
+        ) {
             PermissionRow(
                 title = "Charging Prompt Notifications",
                 subtitle = "Shows Activate banner when plugged in",
@@ -588,10 +619,18 @@ private fun LumeSettingsScreen(
             HorizontalDivider(color = LumeColors.Divider)
 
             PermissionRow(
-                title = "Appear on Top (Overlay Mode)",
-                subtitle = "Launches bedside overlay without Screen Time",
+                title = "Appear on Top (Overlay & Lock Launch)",
+                subtitle = "Enables Overlay Mode & instant lock-screen launch",
                 ready = perms.overlay,
                 onClick = onOpenOverlayPermission
+            )
+            HorizontalDivider(color = LumeColors.Divider)
+
+            PermissionRow(
+                title = "Full-Screen Lock Launch",
+                subtitle = "Wakes and opens Lume directly over lock screen",
+                ready = perms.fullScreenIntent,
+                onClick = onOpenFullScreenIntentSettings
             )
             HorizontalDivider(color = LumeColors.Divider)
 
@@ -605,7 +644,7 @@ private fun LumeSettingsScreen(
 
             PermissionRow(
                 title = "Location (Local Weather)",
-                subtitle = "Coarse location for Open-Meteo widget",
+                subtitle = "Coarse location & city name for Open-Meteo",
                 ready = perms.location,
                 onClick = { singlePermLauncher.launch(Manifest.permission.ACCESS_COARSE_LOCATION) }
             )
@@ -630,8 +669,11 @@ private fun LumeSettingsScreen(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(52.dp)
-                    .clickable { onOpenDreamSettings() },
+                    .height(LumeTouch.RowMinHeight)
+                    .clickable {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onOpenDreamSettings()
+                    },
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
@@ -644,16 +686,17 @@ private fun LumeSettingsScreen(
                 Text("Open", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
             }
 
-            Spacer(modifier = Modifier.height(8.dp))
-
-            Box(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(44.dp)
-                    .clip(RoundedCornerShape(999.dp))
-                    .background(LumeColors.ElevatedSurface)
-                    .border(1.dp, LumeColors.ElevatedBorder, RoundedCornerShape(999.dp))
-                    .clickable {
+            Spacer(modifier = Modifier.height(LumeSpace.Sm))
+            Row(
+                modifier = Modifier.fillMaxWidth(),
+                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+            ) {
+                LumeSecondaryPillButton(
+                    text = "Test Prompt",
+                    textColor = accent,
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
                         val sent = ChargingPromptNotifier.show(
                             context = context,
                             preferOverlay = settings.overlayLaunchEnabled
@@ -664,19 +707,35 @@ private fun LumeSettingsScreen(
                             else "Allow Notifications first",
                             Toast.LENGTH_SHORT
                         ).show()
-                    },
-                contentAlignment = Alignment.Center
-            ) {
-                Text("Test Charging Notification", color = accent, fontSize = 13.sp, fontWeight = FontWeight.Bold)
+                    }
+                )
+                LumeSecondaryPillButton(
+                    text = "Test Lock (5s)",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.weight(1f),
+                    onClick = {
+                        Toast.makeText(
+                            context,
+                            "Lock your phone now — Lume will wake in 5 seconds",
+                            Toast.LENGTH_LONG
+                        ).show()
+                        scope.launch {
+                            delay(5_000L)
+                            LumeLaunchRouter.launchOverLockScreen(context.applicationContext)
+                        }
+                    }
+                )
             }
         }
 
-        // CARD 3: UPDATES & BEDSIDE BEHAVIOR
+        // CARD 4: UPDATES & KILLSWITCH
         SettingsCard(title = "UPDATES & KILLSWITCH") {
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .heightIn(min = LumeTouch.RowMinHeight)
                     .clickable(enabled = !updateChecking) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         scope.launch {
                             updateChecking = true
                             updateStatusText = "Checking GitHub Releases..."
@@ -693,11 +752,11 @@ private fun LumeSettingsScreen(
                             }
                         }
                     }
-                    .padding(vertical = 8.dp),
+                    .padding(vertical = LumeSpace.Sm),
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween
             ) {
-                Column(modifier = Modifier.weight(1f)) {
+                Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                     Text(
                         text = "GitHub Releases Update Check",
                         color = LumeColors.TextPrimary,
@@ -718,11 +777,14 @@ private fun LumeSettingsScreen(
                 )
             }
             HorizontalDivider(color = LumeColors.Divider)
-            Column(modifier = Modifier.padding(top = 10.dp)) {
+            Column(
+                modifier = Modifier.padding(top = LumeSpace.Md),
+                verticalArrangement = Arrangement.spacedBy(2.dp)
+            ) {
                 Text(
                     text = "Unplug Killswitch & 20s Auto-Resume",
                     color = LumeColors.TextPrimary,
-                    fontSize = 13.sp,
+                    fontSize = 13.5.sp,
                     fontWeight = FontWeight.SemiBold
                 )
                 Text(
@@ -733,72 +795,47 @@ private fun LumeSettingsScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(LumeSpace.Md))
     }
+}
+
+@Composable
+private fun SectionLabel(text: String) {
+    Spacer(modifier = Modifier.height(14.dp))
+    Text(text = text, color = LumeColors.TextSecondary, fontSize = 12.5.sp, fontWeight = FontWeight.Medium)
+    Spacer(modifier = Modifier.height(LumeSpace.Sm))
 }
 
 @Composable
 private fun SettingsCard(
     title: String,
+    trailingBadge: (@Composable () -> Unit)? = null,
     content: @Composable () -> Unit
 ) {
     Column(
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(RoundedCornerShape(LumeRadius.Card))
             .background(LumeColors.CardSurface)
-            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(20.dp))
-            .padding(16.dp)
+            .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Card))
+            .padding(LumeSpace.Lg)
     ) {
-        Text(
-            text = title,
-            color = LumeColors.TextSecondary,
-            fontSize = 11.sp,
-            letterSpacing = 1.2.sp,
-            fontWeight = FontWeight.Bold
-        )
-        Spacer(modifier = Modifier.height(12.dp))
-        content()
-    }
-}
-
-@Composable
-private fun SegmentedBar(
-    labels: List<String>,
-    selectedIndex: Int,
-    accent: Color,
-    onAccent: Color,
-    onSelect: (Int) -> Unit
-) {
-    Row(
-        modifier = Modifier
-            .fillMaxWidth()
-            .height(44.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(Color(0xFF15151C))
-            .border(1.dp, Color(0xFF262630), RoundedCornerShape(14.dp))
-            .padding(3.dp),
-        horizontalArrangement = Arrangement.spacedBy(3.dp)
-    ) {
-        labels.forEachIndexed { idx, label ->
-            val selected = idx == selectedIndex
-            Box(
-                modifier = Modifier
-                    .weight(1f)
-                    .fillMaxSize()
-                    .clip(RoundedCornerShape(11.dp))
-                    .background(if (selected) accent else Color.Transparent)
-                    .clickable { onSelect(idx) },
-                contentAlignment = Alignment.Center
-            ) {
-                Text(
-                    text = label,
-                    color = if (selected) onAccent else Color(0xFFA4A4B2),
-                    fontSize = 12.5.sp,
-                    fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium
-                )
-            }
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            Text(
+                text = title,
+                color = LumeColors.TextSecondary,
+                fontSize = 11.sp,
+                letterSpacing = 1.2.sp,
+                fontWeight = FontWeight.Bold
+            )
+            trailingBadge?.invoke()
         }
+        Spacer(modifier = Modifier.height(LumeSpace.Md))
+        content()
     }
 }
 
@@ -809,24 +846,30 @@ private fun OledToggleRow(
     accent: Color,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(48.dp),
+            .heightIn(min = LumeTouch.MinTarget)
+            .padding(vertical = 2.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Text(text = title, color = LumeColors.TextPrimary, fontSize = 14.sp, modifier = Modifier.weight(1f))
+        Text(
+            text = title,
+            color = LumeColors.TextPrimary,
+            fontSize = 14.sp,
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = LumeSpace.Sm)
+        )
         Switch(
             checked = checked,
-            onCheckedChange = onCheckedChange,
-            colors = SwitchDefaults.colors(
-                checkedThumbColor = LumeColors.onAccentColor(accent),
-                checkedTrackColor = accent,
-                uncheckedThumbColor = Color(0xFF8C8C9A),
-                uncheckedTrackColor = Color(0xFF22222C),
-                uncheckedBorderColor = Color(0xFF343440)
-            )
+            onCheckedChange = { next ->
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onCheckedChange(next)
+            },
+            colors = lumeSwitchColors(accent)
         )
     }
 }
@@ -838,30 +881,32 @@ private fun PermissionRow(
     ready: Boolean,
     onClick: () -> Unit
 ) {
+    val haptic = LocalHapticFeedback.current
     Row(
         modifier = Modifier
             .fillMaxWidth()
-            .height(58.dp)
-            .clickable { onClick() },
+            .heightIn(min = 58.dp)
+            .clickable {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onClick()
+            }
+            .padding(vertical = 6.dp),
         verticalAlignment = Alignment.CenterVertically,
         horizontalArrangement = Arrangement.SpaceBetween
     ) {
-        Column(modifier = Modifier.weight(1f)) {
+        Column(
+            modifier = Modifier
+                .weight(1f)
+                .padding(end = LumeSpace.Sm),
+            verticalArrangement = Arrangement.spacedBy(2.dp)
+        ) {
             Text(text = title, color = LumeColors.TextPrimary, fontSize = 14.sp, fontWeight = FontWeight.SemiBold)
             Text(text = subtitle, color = LumeColors.TextMuted, fontSize = 12.sp)
         }
-        val fg = if (ready) LumeColors.ReadyGreen else LumeColors.SetupAmber
-        val bg = if (ready) LumeColors.ReadyGreenBg else LumeColors.SetupAmberBg
-        Text(
+        LumeStatusBadge(
             text = if (ready) "READY" else "SETUP",
-            color = fg,
-            fontSize = 11.sp,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier
-                .clip(RoundedCornerShape(999.dp))
-                .background(bg)
-                .border(1.dp, fg, RoundedCornerShape(999.dp))
-                .padding(horizontal = 10.dp, vertical = 4.dp)
+            fgColor = if (ready) LumeColors.ReadyGreen else LumeColors.SetupAmber,
+            bgColor = if (ready) LumeColors.ReadyGreenBg else LumeColors.SetupAmberBg
         )
     }
 }

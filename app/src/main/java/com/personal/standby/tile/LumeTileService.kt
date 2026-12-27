@@ -1,6 +1,5 @@
 package com.personal.standby.tile
 
-import android.app.PendingIntent
 import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
@@ -8,12 +7,12 @@ import com.personal.standby.overlay.LaunchTarget
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.overlay.LumeOverlayService
 import com.personal.standby.prefs.StandByPreferences
-import com.personal.standby.ui.LumeActivity
 import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.runBlocking
 
 /**
  * One-tap Quick Settings tile for Samsung One UI / Android 14+ shade.
+ * Works both unlocked and directly over the lock screen via BAL-opted-in PendingIntent.
  */
 class LumeTileService : TileService() {
 
@@ -35,9 +34,11 @@ class LumeTileService : TileService() {
         }
 
         val overlayEnabled = runBlocking {
-            runCatching {
+            try {
                 StandByPreferences(applicationContext).settingsFlow.first().overlayLaunchEnabled
-            }.getOrDefault(false)
+            } catch (_: Exception) {
+                false
+            }
         }
 
         val target = LumeLaunchRouter.resolveLaunchTarget(
@@ -50,16 +51,10 @@ class LumeTileService : TileService() {
             LumeLaunchRouter.launch(this, overlayEnabled = true, fromChargingPrompt = false)
             refreshTileState(forceActive = true)
         } else {
-            val actIntent = Intent(this, LumeActivity::class.java).apply {
-                flags = Intent.FLAG_ACTIVITY_NEW_TASK or
-                    Intent.FLAG_ACTIVITY_CLEAR_TOP or
-                    Intent.FLAG_ACTIVITY_SINGLE_TOP
-            }
-            val pending = PendingIntent.getActivity(
-                this,
-                40,
-                actIntent,
-                PendingIntent.FLAG_UPDATE_CURRENT or PendingIntent.FLAG_IMMUTABLE
+            val pending = LumeLaunchRouter.buildLockScreenActivityPendingIntent(
+                context = this,
+                requestCode = 40,
+                fromChargingPrompt = false
             )
             startActivityAndCollapse(pending)
         }

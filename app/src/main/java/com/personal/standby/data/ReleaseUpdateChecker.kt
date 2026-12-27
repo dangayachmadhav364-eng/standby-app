@@ -17,7 +17,10 @@ data class ReleaseInfo(
 )
 
 /**
- * Checks public GitHub Releases via SafeNetworkGuard (HTTPS-only, pinned to api.github.com).
+ * Checks public GitHub Releases via SafeNetworkGuard:
+ * 1. Primary: GitHub REST API (pinned to api.github.com, HTTPS-only, maxRedirects = 0)
+ * 2. Fallback: github.com/<owner>/<repo>/releases/latest redirect Location header
+ *    (bypasses GitHub's 60 req/hr unauthenticated API limit on shared carrier CGNAT / VPN IPs)
  */
 object ReleaseUpdateChecker {
 
@@ -25,6 +28,8 @@ object ReleaseUpdateChecker {
     private const val REPO_NAME = "standby-app"
     private const val LATEST_RELEASE_API =
         "https://api.github.com/repos/$REPO_OWNER/$REPO_NAME/releases/latest"
+    private const val LATEST_RELEASE_WEB =
+        "https://github.com/$REPO_OWNER/$REPO_NAME/releases/latest"
     private const val ALLOWED_RELEASE_PREFIX =
         "https://github.com/$REPO_OWNER/$REPO_NAME/releases"
     private const val MAX_RELEASE_JSON_BYTES = 128 * 1024
@@ -47,9 +52,51 @@ object ReleaseUpdateChecker {
             userAgent = "LumeAndroid/$currentVersion",
             maxRedirects = 0,
             allowedHosts = setOf("api.github.com")
-        )?.toString(Charsets.UTF_8) ?: return@withContext null
+        )?.toString(Charsets.UTF_8)
 
-        parseLatestReleaseJson(raw, currentVersion)?.also { cachedResult = it }
+        val apiResult = if (!raw.isNullOrBlank()) {
+            parseLatestReleaseJson(raw, currentVersion)
+        } else {
+            null
+        }
+        if (apiResult != null) {
+            cachedResult = apiResult
+            return@withContext apiResult
+        }
+
+        // Fallback when api.github.com is rate-limited (HTTP 403 on shared carrier/VPN IP)
+        val location = SafeNetworkGuard.fetchRedirectLocation(
+            urlString = LATEST_RELEASE_WEB,
+            connectTimeoutMs = 8_000,
+            readTimeoutMs = 8_000,
+            userAgent = "LumeAndroid/$currentVersion",
+            allowedHosts = setOf("github.com")
+        )
+        parseRedirectReleaseLocation(location, currentVersion)?.also { cachedResult = it }
+    }
+
+    internal fun parseRedirectReleaseLocation(locationUrl: String?, currentVersion: String): ReleaseInfo? {
+        if (locationUrl.isNullOrBlank()) return null
+        val trimmed = locationUrl.trim()
+        val tagPrefix = "$ALLOWED_RELEASE_PREFIX/tag/"
+        if (!trimmed.startsWith(tagPrefix) || !isAllowedReleaseUrl(trimmed)) return null
+
+        val tag = trimmed.removePrefix(tagPrefix)
+            .substringBefore("?")
+            .substringBefore("#")
+            .substringBefore("/")
+            .trim()
+        if (tag.isEmpty() || parseSemver(tag) == null) return null
+
+        val apkUrl = "$ALLOWED_RELEASE_PREFIX/download/$tag/Lume-$tag.apk"
+        return ReleaseInfo(
+            tagName = tag,
+            title = "Lume $tag",
+            releasePageUrl = trimmed,
+            apkDownloadUrl = apkUrl,
+            notesPreview = "Tap to open release notes and download signed APK",
+            isUpdateAvailable = isNewerVersion(tag, currentVersion)
+        )
     }
 
     internal fun parseLatestReleaseJson(rawJson: String, currentVersion: String): ReleaseInfo? {
