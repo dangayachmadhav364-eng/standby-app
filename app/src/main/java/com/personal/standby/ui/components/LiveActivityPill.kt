@@ -96,7 +96,7 @@ fun LiveActivityPill(
                 verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.spacedBy(8.dp)
             ) {
-                if (showTimer && timerRemainingMs != null) {
+                if (showTimer) {
                     val totalSec = (timerRemainingMs / 1000L).coerceAtLeast(0L)
                     val h = totalSec / 3600L
                     val m = (totalSec % 3600L) / 60L

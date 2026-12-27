@@ -108,10 +108,10 @@ object WorldMapMath {
         // North America
         floatArrayOf(
             -168f, 65f, -162f, 70f, -140f, 70f, -124f, 68f, -108f, 68f, -94f, 66f,
-            -84f, 62f, -79f, 54f, -66f, 58f, -55f, 50f, -66f, 44f, -74f, 40f,
-            -81f, 25f, -83f, 29f, -95f, 29f, -97f, 22f, -89f, 21f, -83f, 10f,
-            -78f, 8f, -86f, 12f, -96f, 16f, -106f, 20f, -112f, 29f, -118f, 34f,
-            -124f, 42f, -125f, 49f, -135f, 57f, -152f, 59f, -164f, 55f
+            -84f, 62f, -79f, 54f, -66f, 58f, -55f, 50f, -66f, 44f, -73f, 40f,
+            -80f, 25f, -83f, 29f, -95f, 29f, -97f, 22f, -89f, 21f, -83f, 10f,
+            -78f, 8f, -86f, 12f, -96f, 16f, -106f, 20f, -114f, 29f, -120f, 33f,
+            -124f, 38f, -125f, 42f, -125f, 49f, -135f, 57f, -152f, 59f, -164f, 55f
         ),
         // Greenland
         floatArrayOf(
@@ -149,7 +149,7 @@ object WorldMapMath {
         floatArrayOf(
             27f, 41f, 32f, 69f, 58f, 71f, 88f, 73f, 120f, 72f, 148f, 70f,
             172f, 66f, 160f, 58f, 142f, 54f, 134f, 44f, 128f, 35f, 122f, 39f,
-            122f, 30f, 116f, 22f, 108f, 21f, 109f, 12f, 103f, 1f, 99f, 6f,
+            122f, 30f, 116f, 22f, 108f, 21f, 109f, 12f, 105f, 1f, 103.2f, 0.5f, 99f, 6f,
             96f, 17f, 89f, 22f, 85f, 19f, 80f, 8f, 77f, 8f, 72f, 21f,
             66f, 25f, 56f, 26f, 59f, 22f, 52f, 16f, 43f, 13f, 35f, 29f,
             35f, 36f, 27f, 36f
@@ -160,7 +160,7 @@ object WorldMapMath {
         ),
         // Japan
         floatArrayOf(
-            130f, 31f, 136f, 34f, 141f, 38f, 145f, 44f, 142f, 44f, 138f, 37f, 131f, 33f
+            130f, 31f, 136f, 33f, 141.5f, 36f, 145f, 44f, 141.5f, 44.5f, 137f, 37f, 131f, 34f
         ),
         // Indonesia / Maritime SE Asia
         floatArrayOf(
@@ -172,7 +172,7 @@ object WorldMapMath {
         // Australia
         floatArrayOf(
             114f, -22f, 122f, -18f, 131f, -12f, 136f, -12f, 142f, -11f,
-            148f, -19f, 153f, -27f, 150f, -37f, 141f, -38f, 132f, -32f,
+            148f, -19f, 153.5f, -27f, 152f, -37f, 141f, -38f, 132f, -32f,
             122f, -34f, 115f, -34f, 113f, -26f
         ),
         // New Zealand

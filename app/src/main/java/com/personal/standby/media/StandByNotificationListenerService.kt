@@ -174,15 +174,22 @@ class StandByNotificationListenerService : NotificationListenerService() {
             val title = extras.getCharSequence(Notification.EXTRA_TITLE)?.toString()?.trim().orEmpty()
             val text = extras.getCharSequence(Notification.EXTRA_TEXT)?.toString()?.trim().orEmpty()
             val isGroupSummary = (notif.flags and Notification.FLAG_GROUP_SUMMARY) != 0
+            val ranking = Ranking()
+            val hasRanking = try {
+                currentRanking?.getRanking(sbn.key, ranking) == true
+            } catch (_: Exception) {
+                false
+            }
+            val importance = if (hasRanking) ranking.importance else android.app.NotificationManager.IMPORTANCE_DEFAULT
             val shouldShow = NotificationAlertBus.shouldShowBanner(
                 packageName = sbn.packageName.orEmpty(),
                 ownPackageName = packageName,
                 isOngoing = sbn.isOngoing,
                 isGroupSummary = isGroupSummary,
                 isMediaNotification = false,
-                importanceOrPriority = notif.priority,
+                importanceOrPriority = importance,
                 hasDisplayText = title.isNotEmpty() || text.isNotEmpty(),
-                minImportanceThreshold = Notification.PRIORITY_DEFAULT
+                minImportanceThreshold = android.app.NotificationManager.IMPORTANCE_DEFAULT
             )
             if (!shouldShow) return
 

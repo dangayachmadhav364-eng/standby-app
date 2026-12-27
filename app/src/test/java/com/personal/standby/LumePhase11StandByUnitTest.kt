@@ -46,6 +46,7 @@ class LumePhase11StandByUnitTest {
         for (city in WorldTimeCatalog.ALL_CITIES) {
             assertTrue("${city.code} lat out of bounds: ${city.lat}", city.lat in -60.0..75.0)
             assertTrue("${city.code} lon out of bounds: ${city.lon}", city.lon in -180.0..180.0)
+            assertTrue("${city.code} (${city.lat}, ${city.lon}) should resolve as land", WorldMapMath.isLand(city.lon, city.lat))
         }
         // Key landmasses resolve true; open Pacific/Atlantic resolve false
         assertTrue(WorldMapMath.isLand(77.2, 28.6))     // New Delhi
