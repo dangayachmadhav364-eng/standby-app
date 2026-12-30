@@ -2,7 +2,7 @@
 
 Convention-first guide for humans and AI coding agents working on **Lume**, an OLED-safe Android bedside StandBy clock built with Jetpack Compose + Material 3.
 
-> **Current repo state:** `app/build.gradle.kts` and `README.md` are at `versionCode = 18`, `versionName = "3.2.0"`. Phase 7 additions (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `LumePhase7UnitTest.kt`, and `docs/index.html`) and Phase 8 in-app APK download/SHA-256 verification/install (`ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumePhase8UnitTest.kt`) are implemented — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
+> **Current repo state:** `app/build.gradle.kts` is at `versionCode = 20`, `versionName = "3.3.0"` (Phase 12 implemented and ready for CI verification). Phases 7–12 are implemented in the repository (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumeMotion.kt`, `WorldMapClockFace.kt`, `WorldMapMath.kt`, `LiveActivityPill.kt`, `NotificationBannerOverlay.kt`, `NotificationAlertBus.kt`, `MotionWakeMonitor.kt`, hardware monochrome red `RenderEffect` Night Mode, borderless single-layer `#000000` `WidgetsPage`, compact mode across all 10 faces, `SmartStackPolicy.kt`, auto-fading idle chrome, `SunriseRampPolicy.kt`, offline `SleepSoundEngine.kt`, `WorldCityPickerSheet.kt`, real Open-Meteo sunrise/sunset/rain/UV weather, and `docs/index.html`) — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
 
 ---
 
@@ -79,24 +79,29 @@ app/src/main/java/com/personal/standby/
 ├── ui/
 │   ├── SettingsActivity.kt              # LAUNCHER activity (exported=true), permissions X/8 summary, updater UI
 │   ├── LumeActivity.kt                  # Fullscreen landscape bedside activity (exported=false in main)
-│   ├── StandByRootScreen.kt             # HorizontalPager host: Page 0 Clocks + 3 bedside pages
+│   ├── StandByRootScreen.kt             # HorizontalPager host: Page 0 Clocks + 3 bedside pages, red RenderEffect Night Mode, Display Sleep (20s idle + Nudge Wake)
 │   ├── theme/
 │   │   ├── LumeColors.kt                # OLED palette, 6 accent swatches, WCAG luminance/contrast helpers
+│   │   ├── LumeMotion.kt                # Spring tokens, Modifier.Node press scale, pager depth & dot interpolation
+│   │   ├── LumeThemes.kt                # 7 curated OLED theme presets
 │   │   └── LumeTokens.kt                # LumeSpace, LumeRadius, LumeTouch
-│   │   └── LumeThemes.kt                # 7 curated OLED theme presets
 │   ├── components/
 │   │   ├── LumeComponents.kt            # Shared OLED buttons, tabs, badges, empty states, switch colors
 │   │   ├── LumeGlass.kt                 # Pure-Compose frosted glass surface & snapping wheel picker
 │   │   ├── LumeIcons.kt                 # Vector/drawn iconography
+│   │   ├── LiveActivityPill.kt          # Persistent Live Activity Pill (timers/alarms/charging)
+│   │   ├── NotificationBannerOverlay.kt # Glanceable Notification Takeover (Preview on Tap Only)
+│   │   ├── WorldCityPickerSheet.kt      # Interactive OLED glass city picker sheet & WorldCitySlotEditor (Phase 12)
 │   │   ├── AlarmsTimersOverlay.kt       # Alarm/timer sheet overlay
 │   │   ├── ChargingPanelOverlay.kt      # Charging power telemetry & area-gradient curve
 │   │   ├── StopwatchCard.kt             # Bedside stopwatch widget card
 │   │   └── StopwatchStateHolder.kt      # Persistent stopwatch state & lap deltas
-│   ├── faces/                           # 9 clock faces + registry & timing
+│   ├── faces/                           # 10 clock faces + registry, math & timing
 │   │   ├── ClockFaceRegistry.kt         # StandByClockFaceHost + rememberAdaptiveFrameTimeState
 │   │   ├── ClockTickPolicy.kt           # Adaptive tick-rate logic (VSync / 125ms / 1s)
 │   │   ├── TimeFormatHelper.kt          # Pure JVM 12h/24h formatter
 │   │   ├── WorldTimeCatalog.kt          # City catalog & CSV defaults (DEL,LON,NYC,TYO)
+│   │   ├── WorldMapMath.kt              # Pure JVM equirectangular projection, solar terminator & land mask
 │   │   ├── ChronoStateHolder.kt         # Chronograph stopwatch/lap state
 │   │   ├── ChronographAnalogFace.kt     # 1. Tri-Compax Mechanical Chronograph (default)
 │   │   ├── ClassicAnalogFace.kt         # 2. Classic Analog
@@ -104,11 +109,13 @@ app/src/main/java/com/personal/standby/
 │   │   ├── RomanAnalogFace.kt           # 4. Roman Analog
 │   │   ├── RailwayAnalogFace.kt         # 5. Railway Analog
 │   │   ├── WorldTimeAnalogFace.kt       # 6. World Time Analog
-│   │   ├── LargeDigitalFace.kt          # 7. Large Digital
-│   │   ├── FlipClockFace.kt             # 8. Flip Clock
-│   │   └── SolarDigitalFace.kt          # 9. Solar Digital
+│   │   ├── WorldMapClockFace.kt         # 7. World Map OLED dot-matrix clock with solar terminator
+│   │   ├── LargeDigitalFace.kt          # 8. Large Digital
+│   │   ├── FlipClockFace.kt             # 9. Flip Clock
+│   │   └── SolarDigitalFace.kt          # 10. Solar Digital
 │   └── pages/                           # 3 bedside pages (Pages 1–3)
-│       ├── WidgetsPage.kt               # Page 1: Dual independent widget stacks (Clock/Calendar/Weather/Battery/Stopwatch/Media)
+│       ├── WidgetsPage.kt               # Page 1: Borderless single-layer #000000 OLED dual widget stacks (Clock/Calendar/Weather/Battery/Stopwatch/Media)
+│       ├── SmartStackPolicy.kt          # Pure JVM Smart Stack recommendation & manual-swipe cooldown policy (Phase 12)
 │       ├── MediaPage.kt                 # Page 2: Now Playing + sleep timer + album glow
 │       ├── PhotosPage.kt                # Page 3: Local SAF photo frame slideshow
 │       └── AlbumGlowExtractor.kt        # Dominant color extraction for ambient glow
@@ -132,18 +139,22 @@ app/src/main/java/com/personal/standby/
 │   ├── UnplugKillswitchPolicy.kt        # Pure JVM killswitch & 20_000L ms window policy
 │   └── UnplugReconnectStore.kt          # Volatile + SharedPreferences unplug timestamp store
 ├── prefs/
-│   └── StandByPreferences.kt            # DataStore Preferences ("standby_prefs") & enums/defaults
+│   ├── StandByPreferences.kt            # DataStore Preferences ("standby_prefs") & enums/defaults
 │   └── SettingsBackupCodec.kt           # Schema v1 JSON export/import codec (JVM-testable)
 ├── data/
 │   ├── AmbientLightMonitor.kt           # Lux sensor monitor for Night Mode
+│   ├── ApkUpdateInstaller.kt            # In-app APK download, SHA-256 verification & FileProvider install
 │   ├── BatteryMonitor.kt                # Charging state, wattage/current/temp telemetry
 │   ├── CalendarRepository.kt            # READ_CALENDAR agenda loader
+│   ├── MotionWakeMonitor.kt             # Accelerometer nudge-to-wake monitor for Display Sleep
 │   ├── ReleaseUpdateChecker.kt          # api.github.com + releases/latest redirect fallback
-│   └── WeatherRepository.kt             # Weather fetch, reverse geocoding, °C/°F formatting
+│   └── WeatherRepository.kt             # Open-Meteo weather fetch (incl. sunrise/sunset/rain/UV), reverse geocoding, °C/°F formatting
 ├── media/
 │   ├── StandByNotificationListenerService.kt # Media session + plug-in wake listener
 │   ├── MediaControllerBridge.kt         # Playback controls bridge
 │   ├── MediaNotificationBridge.kt       # Notification media extraction
+│   ├── NotificationAlertBus.kt          # Filtered glanceable notification alert bus
+│   ├── SleepSoundEngine.kt              # Offline PCM sleep sounds synthesizer (Brown/Pink/Soft Rain, Phase 12)
 │   └── SleepTimerManager.kt             # Bedside media sleep timer
 ├── alarm/
 │   ├── AlarmModels.kt                   # Alarm/timer data models
@@ -151,6 +162,7 @@ app/src/main/java/com/personal/standby/
 │   ├── AlarmRingingService.kt           # mediaPlayback foreground service (exported=false)
 │   ├── AlarmScheduler.kt                # Exact alarm scheduling
 │   ├── AlarmStateBus.kt                 # In-process alarm state bus
+│   ├── SunriseRampPolicy.kt             # Pure JVM sunrise wake-up ramp brightness/color policy (Phase 12)
 │   └── BootReceiver.kt                  # BOOT_COMPLETED / TIME_SET / TIMEZONE_CHANGED reschedule
 └── security/
     ├── SafeNetworkGuard.kt              # HTTPS-only, SSRF CIDR filter, redirect & bitmap guards
@@ -159,7 +171,7 @@ app/src/main/java/com/personal/standby/
 ```
 
 ### Tests, CI & Config
-- **Unit tests (31 `@Test` cases across 8 files):**
+- **Unit tests (75 `@Test` cases across 16 files; 77 Kotlin source files in `app/src/main/java`):**
   - `app/src/test/java/com/personal/standby/LumeCoreUnitTest.kt` (3)
   - `app/src/test/java/com/personal/standby/LumePhase3BUnitTest.kt` (4)
   - `app/src/test/java/com/personal/standby/LumePhase3CUnitTest.kt` (4)
@@ -167,6 +179,14 @@ app/src/main/java/com/personal/standby/
   - `app/src/test/java/com/personal/standby/LumePhase4UnitTest.kt` (4)
   - `app/src/test/java/com/personal/standby/LumePhase5UnitTest.kt` (3)
   - `app/src/test/java/com/personal/standby/LumePhase6DesignUnitTest.kt` (3)
+  - `app/src/test/java/com/personal/standby/LumePhase7UnitTest.kt` (4)
+  - `app/src/test/java/com/personal/standby/LumePhase8UnitTest.kt` (4)
+  - `app/src/test/java/com/personal/standby/LumePhase9MediaUnitTest.kt` (6)
+  - `app/src/test/java/com/personal/standby/LumePhase10MotionUnitTest.kt` (4)
+  - `app/src/test/java/com/personal/standby/LumePhase11StandByUnitTest.kt` (5)
+  - `app/src/test/java/com/personal/standby/LumePhase12AudioSunriseUnitTest.kt` (6) *(pending CI verification)*
+  - `app/src/test/java/com/personal/standby/LumePhase12SmartStackUnitTest.kt` (9) *(pending CI verification)*
+  - `app/src/test/java/com/personal/standby/LumePhase12WeatherCityUnitTest.kt` (6) *(pending CI verification)*
   - `app/src/test/java/com/personal/standby/LumeSecurityUnitTest.kt` (6)
 - **CI & scripts:**
   - [`.github/workflows/build.yml`](.github/workflows/build.yml) — `build`, `remote-emulator-test`, `publish-release`
@@ -176,7 +196,15 @@ app/src/main/java/com/personal/standby/
   - [`app/src/main/AndroidManifest.xml`](app/src/main/AndroidManifest.xml)
   - [`app/src/debug/AndroidManifest.xml`](app/src/debug/AndroidManifest.xml)
   - [`app/src/main/res/xml/network_security_config.xml`](app/src/main/res/xml/network_security_config.xml)
+  - [`app/src/main/res/xml/update_file_paths.xml`](app/src/main/res/xml/update_file_paths.xml)
   - [`app/proguard-rules.pro`](app/proguard-rules.pro)
+
+### Upcoming Phase 12 (`v3.3.0` — In Progress)
+- Compact mode across all 10 clock faces
+- Smart Stack auto-rotate, auto-fading idle chrome & ambient album glow in `WidgetsPage`
+- Sunrise Wake-Up Ramp & offline Sleep Sounds (Brown / Pink / Rain)
+- Interactive World City Picker sheet (`WorldTimeAnalogFace` / `WorldMapClockFace`)
+- Real Open-Meteo sunrise, sunset, precipitation probability & UV index telemetry in `WeatherRepository`
 
 ---
 

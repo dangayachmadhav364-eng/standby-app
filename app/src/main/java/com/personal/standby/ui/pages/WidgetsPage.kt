@@ -74,15 +74,32 @@ import com.personal.standby.ui.theme.LumeSpace
 import com.personal.standby.ui.theme.LumeTouch
 import com.personal.standby.ui.theme.lumePressScale
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.animateFloatAsState
 import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.scaleOut
 import androidx.compose.animation.togetherWith
+import androidx.compose.foundation.gestures.awaitEachGesture
+import androidx.compose.foundation.gestures.awaitFirstDown
 import androidx.compose.foundation.interaction.MutableInteractionSource
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.graphics.Brush
+import androidx.compose.ui.graphics.graphicsLayer
+import androidx.compose.ui.input.pointer.PointerEventPass
+import androidx.compose.ui.input.pointer.pointerInput
+import kotlinx.coroutines.CancellationException
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlinx.coroutines.withContext
 import java.util.Locale
+import java.util.TimeZone
+
+private const val IDLE_CHROME_FADE_MS = 5_000L
 
 @Composable
 fun WidgetsPage(
@@ -109,12 +126,230 @@ fun WidgetsPage(
     onCycleLeft: () -> Unit,
     onCycleRight: () -> Unit,
     onOpenChargingPanel: () -> Unit,
+    smartStackEnabled: Boolean = false,
+    idleChromeFadeEnabled: Boolean = true,
+    albumGlowEnabled: Boolean = true,
+    onUserInteraction: () -> Unit = {},
+    controlsVisible: Boolean = true,
     modifier: Modifier = Modifier
 ) {
+    val allTypes = remember { WidgetType.entries }
+    val leftPager = rememberPagerState(
+        initialPage = leftWidget.ordinal.coerceIn(0, allTypes.lastIndex),
+        pageCount = { allTypes.size }
+    )
+    val rightPager = rememberPagerState(
+        initialPage = rightWidget.ordinal.coerceIn(0, allTypes.lastIndex),
+        pageCount = { allTypes.size }
+    )
+
+    // Idle chrome auto-fade state (local wake + 5s timeout, honoring parent controlsVisible)
+    var localControlsAwake by remember { mutableStateOf(true) }
+    var lastInteractionMs by remember { mutableLongStateOf(0L) }
+    var wokeAtElapsedMs by remember { mutableLongStateOf(0L) }
+    val currentOnUserInteraction by rememberUpdatedState(onUserInteraction)
+    val currentOnSelectLeft by rememberUpdatedState(onSelectLeft)
+    val currentOnSelectRight by rememberUpdatedState(onSelectRight)
+    val currentLeftWidget by rememberUpdatedState(leftWidget)
+    val currentRightWidget by rememberUpdatedState(rightWidget)
+    val currentUpcomingEvents by rememberUpdatedState(upcomingEvents)
+
+    val effectiveChromeVisible = !idleChromeFadeEnabled || (controlsVisible && localControlsAwake)
+    val chromeAlphaState = animateFloatAsState(
+        targetValue = if (effectiveChromeVisible) 1f else 0f,
+        animationSpec = tween(durationMillis = if (effectiveChromeVisible) 200 else 650),
+        label = "widgetsChromeAlpha"
+    )
+    val isFastCharging = telemetry.pluggedType != 0 &&
+        SmartStackPolicy.isFastChargingWatts(telemetry.watts)
+
+    val markInteraction = {
+        val now = SystemClock.elapsedRealtime()
+        if (!effectiveChromeVisible) {
+            wokeAtElapsedMs = now
+        }
+        localControlsAwake = true
+        lastInteractionMs = now
+        currentOnUserInteraction()
+    }
+    val currentMarkInteraction by rememberUpdatedState(markInteraction)
+    val canCycleNow: () -> Boolean = {
+        !idleChromeFadeEnabled || (
+            chromeAlphaState.value > 0.15f &&
+                (SystemClock.elapsedRealtime() - wokeAtElapsedMs) >= 250L
+            )
+    }
+
+    LaunchedEffect(idleChromeFadeEnabled, controlsVisible, lastInteractionMs) {
+        if (!idleChromeFadeEnabled || !controlsVisible) return@LaunchedEffect
+        localControlsAwake = true
+        delay(IDLE_CHROME_FADE_MS)
+        localControlsAwake = false
+    }
+
+    // Smart Stack manual-override and programmatic-scroll tracking (right stack only)
+    var lastManualRightSwipeMs by remember { mutableLongStateOf(0L) }
+    var lastAutoSwitchedRight by remember { mutableStateOf<WidgetType?>(null) }
+    var pendingAutoTargetRight by remember { mutableStateOf<WidgetType?>(null) }
+
+    // Ambient album glow extracted off the main thread only when a MEDIA widget is visible
+    val mediaVisible = allTypes.getOrNull(leftPager.currentPage) == WidgetType.MEDIA ||
+        allTypes.getOrNull(rightPager.currentPage) == WidgetType.MEDIA
+    var extractedGlow by remember { mutableLongStateOf(0xFF000000L) }
+    LaunchedEffect(
+        nowPlaying.albumArt,
+        albumGlowEnabled,
+        nightModeActive,
+        telemetry.isOverheating,
+        mediaVisible
+    ) {
+        extractedGlow = if (
+            !mediaVisible ||
+            !albumGlowEnabled ||
+            nightModeActive ||
+            telemetry.isOverheating ||
+            nowPlaying.albumArt == null ||
+            nowPlaying.albumArt.isRecycled
+        ) {
+            0xFF000000L
+        } else {
+            withContext(Dispatchers.Default) {
+                AlbumGlowExtractor.extractFromBitmap(nowPlaying.albumArt)
+            }
+        }
+    }
+    val glowColorState = animateColorAsState(
+        targetValue = Color(extractedGlow),
+        animationSpec = tween(durationMillis = 700),
+        label = "widgetAlbumGlow"
+    )
+
+    LaunchedEffect(leftWidget) {
+        if (leftPager.currentPage != leftWidget.ordinal) {
+            leftPager.scrollToPage(leftWidget.ordinal)
+        }
+    }
+    LaunchedEffect(leftPager.settledPage) {
+        val settled = allTypes[leftPager.settledPage]
+        if (settled != currentLeftWidget) {
+            currentMarkInteraction()
+            currentOnSelectLeft(settled)
+        }
+    }
+    LaunchedEffect(rightWidget) {
+        if (pendingAutoTargetRight == rightWidget) {
+            pendingAutoTargetRight = null
+        }
+        if (rightPager.currentPage != rightWidget.ordinal) {
+            rightPager.scrollToPage(rightWidget.ordinal)
+        }
+    }
+    LaunchedEffect(rightPager.settledPage) {
+        val settled = allTypes[rightPager.settledPage]
+        if (settled != currentRightWidget) {
+            val wasProgrammatic = pendingAutoTargetRight == settled || lastAutoSwitchedRight == settled
+            if (wasProgrammatic) {
+                if (pendingAutoTargetRight == settled) pendingAutoTargetRight = null
+            } else {
+                lastManualRightSwipeMs = SystemClock.elapsedRealtime()
+                lastAutoSwitchedRight = null
+                pendingAutoTargetRight = null
+                currentMarkInteraction()
+            }
+            currentOnSelectRight(settled)
+        } else if (pendingAutoTargetRight == settled) {
+            pendingAutoTargetRight = null
+        }
+    }
+
+    LaunchedEffect(
+        smartStackEnabled,
+        minuteEpoch,
+        telemetry.isOverheating,
+        isFastCharging,
+        nowPlaying.isPlaying,
+        weather?.precipProbabilityPct,
+        upcomingEvents,
+        lastManualRightSwipeMs
+    ) {
+        if (!smartStackEnabled) {
+            lastAutoSwitchedRight = null
+            pendingAutoTargetRight = null
+            return@LaunchedEffect
+        }
+        val nowElapsed = SystemClock.elapsedRealtime()
+        if (!SmartStackPolicy.shouldAutoSwitch(nowElapsed, lastManualRightSwipeMs)) {
+            val remainingMs = (
+                SmartStackPolicy.DEFAULT_MANUAL_OVERRIDE_COOLDOWN_MS -
+                    (nowElapsed - lastManualRightSwipeMs)
+                ).coerceAtLeast(0L)
+            if (remainingMs > 0L) {
+                delay(remainingMs)
+            }
+            if (!SmartStackPolicy.shouldAutoSwitch(SystemClock.elapsedRealtime(), lastManualRightSwipeMs)) {
+                return@LaunchedEffect
+            }
+        }
+        val nowWallMs = System.currentTimeMillis()
+        val hasImminent = currentUpcomingEvents.any { ev ->
+            SmartStackPolicy.isEventImminent(
+                startMillis = ev.startMillis,
+                endMillis = ev.endMillis,
+                allDay = ev.allDay,
+                nowMillis = nowWallMs
+            )
+        }
+        val inputs = SmartStackInputs(
+            isOverheating = telemetry.isOverheating,
+            isMediaPlaying = nowPlaying.isPlaying,
+            hasImminentEventWithin30Min = hasImminent,
+            precipProbabilityPct = weather?.precipProbabilityPct ?: 0,
+            isFastCharging = isFastCharging
+        )
+        val recommended = SmartStackPolicy.recommendWidget(inputs)
+        if (recommended == null) {
+            lastAutoSwitchedRight = null
+        } else if (recommended != currentRightWidget && recommended != lastAutoSwitchedRight) {
+            pendingAutoTargetRight = recommended
+            try {
+                rightPager.animateScrollToPage(recommended.ordinal)
+                lastAutoSwitchedRight = recommended
+                if (currentRightWidget != recommended) {
+                    currentOnSelectRight(recommended)
+                }
+            } catch (e: CancellationException) {
+                if (pendingAutoTargetRight == recommended) {
+                    pendingAutoTargetRight = null
+                }
+                throw e
+            }
+        }
+    }
+
+    val handleCycleLeft = {
+        currentMarkInteraction()
+        onCycleLeft()
+    }
+    val handleCycleRight = {
+        currentMarkInteraction()
+        lastManualRightSwipeMs = SystemClock.elapsedRealtime()
+        lastAutoSwitchedRight = null
+        pendingAutoTargetRight = null
+        onCycleRight()
+    }
+    val chromeAlphaProvider: () -> Float = { chromeAlphaState.value }
+    val glowColorProvider: () -> Color = { glowColorState.value }
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
             .background(LumeColors.Background)
+            .pointerInput(Unit) {
+                awaitEachGesture {
+                    awaitFirstDown(requireUnconsumed = false, pass = PointerEventPass.Initial)
+                    currentMarkInteraction()
+                }
+            }
             .padding(
                 start = LumeSpace.Xl,
                 top = LumeSpace.Lg,
@@ -123,34 +358,6 @@ fun WidgetsPage(
             )
     ) {
         val isLandscape = maxWidth > maxHeight
-        val allTypes = remember { WidgetType.entries }
-        val leftPager = rememberPagerState(
-            initialPage = leftWidget.ordinal.coerceIn(0, allTypes.lastIndex),
-            pageCount = { allTypes.size }
-        )
-        val rightPager = rememberPagerState(
-            initialPage = rightWidget.ordinal.coerceIn(0, allTypes.lastIndex),
-            pageCount = { allTypes.size }
-        )
-
-        LaunchedEffect(leftWidget) {
-            if (leftPager.currentPage != leftWidget.ordinal) {
-                leftPager.scrollToPage(leftWidget.ordinal)
-            }
-        }
-        LaunchedEffect(leftPager.settledPage) {
-            val settled = allTypes[leftPager.settledPage]
-            if (settled != leftWidget) onSelectLeft(settled)
-        }
-        LaunchedEffect(rightWidget) {
-            if (rightPager.currentPage != rightWidget.ordinal) {
-                rightPager.scrollToPage(rightWidget.ordinal)
-            }
-        }
-        LaunchedEffect(rightPager.settledPage) {
-            val settled = allTypes[rightPager.settledPage]
-            if (settled != rightWidget) onSelectRight(settled)
-        }
 
         val leftStack: @Composable (Modifier) -> Unit = { mod ->
             Box(modifier = mod) {
@@ -173,7 +380,11 @@ fun WidgetsPage(
                         nowPlaying = nowPlaying,
                         mediaBridge = mediaBridge,
                         nightModeActive = nightModeActive,
-                        onCycle = onCycleLeft,
+                        glowColorProvider = glowColorProvider,
+                        chromeAlphaProvider = chromeAlphaProvider,
+                        canCycleNow = canCycleNow,
+                        onWakeChrome = currentMarkInteraction,
+                        onCycle = handleCycleLeft,
                         onOpenChargingPanel = onOpenChargingPanel,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -202,7 +413,11 @@ fun WidgetsPage(
                         nowPlaying = nowPlaying,
                         mediaBridge = mediaBridge,
                         nightModeActive = nightModeActive,
-                        onCycle = onCycleRight,
+                        glowColorProvider = glowColorProvider,
+                        chromeAlphaProvider = chromeAlphaProvider,
+                        canCycleNow = canCycleNow,
+                        onWakeChrome = currentMarkInteraction,
+                        onCycle = handleCycleRight,
                         onOpenChargingPanel = onOpenChargingPanel,
                         modifier = Modifier.fillMaxSize()
                     )
@@ -249,14 +464,42 @@ private fun WidgetSlot(
     nowPlaying: NowPlayingState,
     mediaBridge: MediaControllerBridge,
     nightModeActive: Boolean,
+    glowColorProvider: () -> Color,
+    chromeAlphaProvider: () -> Float,
+    canCycleNow: () -> Boolean,
+    onWakeChrome: () -> Unit,
     onCycle: () -> Unit,
     onOpenChargingPanel: () -> Unit,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
     val locale = LocalLocale.current.platformLocale
+    val glowModifier = if (type == WidgetType.MEDIA) {
+        Modifier.drawBehind {
+            val c = glowColorProvider()
+            if (c != Color.Black && c.alpha > 0f) {
+                val radius = size.minDimension * 0.49f
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(
+                            c.copy(alpha = 0.48f),
+                            c.copy(alpha = 0.16f),
+                            Color.Transparent
+                        ),
+                        center = center,
+                        radius = radius
+                    ),
+                    radius = radius,
+                    center = center
+                )
+            }
+        }
+    } else {
+        Modifier
+    }
     Box(
         modifier = modifier
+            .then(glowModifier)
             .padding(all = LumeSpace.Lg)
     ) {
         when (type) {
@@ -400,6 +643,28 @@ private fun WidgetSlot(
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            val rainPart = weather.precipProbabilityPct?.let { "Rain $it%" }
+                            val uvPart = weather.uvIndex?.let { String.format(Locale.US, "UV %.0f", it) }
+                            val metaLine = listOfNotNull(rainPart, uvPart).joinToString(" · ").ifEmpty {
+                                val sr = weather.sunriseEpochMs
+                                val ss = weather.sunsetEpochMs
+                                if (sr != null && ss != null) {
+                                    val tz = TimeZone.getDefault()
+                                    "↑ ${WeatherRepository.formatSunTime(sr, tz, use24Hour)} · ↓ ${WeatherRepository.formatSunTime(ss, tz, use24Hour)}"
+                                } else {
+                                    ""
+                                }
+                            }
+                            if (metaLine.isNotEmpty()) {
+                                Text(
+                                    text = metaLine,
+                                    color = LumeColors.TextMuted,
+                                    fontSize = 12.sp,
+                                    style = TextStyle(fontFeatureSettings = "tnum"),
+                                    maxLines = 1,
+                                    overflow = TextOverflow.Ellipsis
+                                )
+                            }
                         }
                         Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
                             HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
@@ -527,15 +792,20 @@ private fun WidgetSlot(
             }
         }
 
-        // Bedside-sized 44dp corner cycle button with haptic feedback
+        // Bedside-sized 44dp corner cycle button with haptic feedback and draw-phase idle fade
         Box(
             modifier = Modifier
                 .align(Alignment.TopEnd)
                 .size(LumeTouch.CompactTarget)
+                .graphicsLayer { alpha = chromeAlphaProvider() }
                 .clip(CircleShape)
                 .clickable {
-                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                    onCycle()
+                    if (canCycleNow()) {
+                        haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                        onCycle()
+                    } else {
+                        onWakeChrome()
+                    }
                 },
             contentAlignment = Alignment.Center
         ) {

@@ -4,7 +4,7 @@ import android.graphics.Paint
 import android.graphics.Typeface
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
 import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -101,7 +101,8 @@ fun WorldMapClockFace(
     worldTimeCitiesCsv: String = WorldTimeCatalog.DEFAULT_CSV,
     onCycleCity: ((Int) -> Unit)? = null,
     compact: Boolean = false,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenCityPicker: ((Int) -> Unit)? = null
 ) {
     val locale = LocalLocale.current.platformLocale
     val haptic = LocalHapticFeedback.current
@@ -358,23 +359,37 @@ fun WorldMapClockFace(
                 val cityOffset = remember(minuteEpoch, tz) {
                     WorldTimeCatalog.formatUtcOffset(tz, epochMs)
                 }
+                val canInteract = onOpenCityPicker != null || onCycleCity != null
                 val interaction = remember(city.code, idx) { MutableInteractionSource() }
                 Row(
                     modifier = Modifier
                         .weight(1f)
-                        .lumePressScale(interaction, pressedScale = 0.94f, enabled = onCycleCity != null)
+                        .lumePressScale(interaction, pressedScale = 0.94f, enabled = canInteract)
                         .heightIn(min = LumeTouch.CompactTarget)
                         .clip(RoundedCornerShape(LumeRadius.Chip))
                         .background(Color(0xD80E0E14))
                         .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Chip))
-                        .clickable(
+                        .combinedClickable(
                             interactionSource = interaction,
                             indication = null,
-                            enabled = onCycleCity != null
-                        ) {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onCycleCity?.invoke(idx)
-                        }
+                            enabled = canInteract,
+                            onLongClick = if (onOpenCityPicker != null && onCycleCity != null) {
+                                {
+                                    haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                    onCycleCity.invoke(idx)
+                                }
+                            } else {
+                                null
+                            },
+                            onClick = {
+                                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                if (onOpenCityPicker != null) {
+                                    onOpenCityPicker.invoke(idx)
+                                } else {
+                                    onCycleCity?.invoke(idx)
+                                }
+                            }
+                        )
                         .padding(horizontal = 12.dp, vertical = 6.dp),
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween

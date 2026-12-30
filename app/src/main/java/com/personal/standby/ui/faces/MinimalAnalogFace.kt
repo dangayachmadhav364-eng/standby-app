@@ -67,6 +67,7 @@ fun MinimalAnalogFace(
     accentColor: Color,
     beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val shadowPath = remember { Path() }
@@ -75,11 +76,11 @@ fun MinimalAnalogFace(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(20.dp),
+            .background(if (compact) Color.Transparent else Color.Black)
+            .padding(all = if (compact) 4.dp else 20.dp),
         contentAlignment = Alignment.Center
     ) {
-        val dialSize = (min(maxWidth.value, maxHeight.value) * 0.88f).dp
+        val dialSize = (min(maxWidth.value, maxHeight.value) * if (compact) 0.94f else 0.88f).dp
         Canvas(modifier = Modifier.size(dialSize)) {
             val angles = computeAnalogAngles(timeMillisProvider(), beatMode)
             val radius = size.minDimension * 0.485f

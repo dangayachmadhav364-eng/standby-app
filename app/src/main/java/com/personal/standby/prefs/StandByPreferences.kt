@@ -86,7 +86,11 @@ data class StandBySettings(
     val cachedWeatherJson: String = "",
     val cachedWeatherTimestamp: Long = 0L,
     val alarmsJson: String = "[]",
-    val timersJson: String = "[]"
+    val timersJson: String = "[]",
+    val smartStackEnabled: Boolean = false,
+    val idleChromeFadeEnabled: Boolean = true,
+    val sunriseRampEnabled: Boolean = false,
+    val sunriseRampMinutes: Int = 8
 )
 
 class StandByPreferences(private val context: Context) {
@@ -124,6 +128,10 @@ class StandByPreferences(private val context: Context) {
         val CACHED_WEATHER_TS = longPreferencesKey("cached_weather_ts")
         val ALARMS_JSON = stringPreferencesKey("alarms_json")
         val TIMERS_JSON = stringPreferencesKey("timers_json")
+        val SMART_STACK_ENABLED = booleanPreferencesKey("smart_stack_enabled")
+        val IDLE_CHROME_FADE_ENABLED = booleanPreferencesKey("idle_chrome_fade_enabled")
+        val SUNRISE_RAMP_ENABLED = booleanPreferencesKey("sunrise_ramp_enabled")
+        val SUNRISE_RAMP_MINUTES = intPreferencesKey("sunrise_ramp_minutes")
     }
 
     val settingsFlow: Flow<StandBySettings> = context.dataStore.data.map { prefs ->
@@ -171,7 +179,11 @@ class StandByPreferences(private val context: Context) {
             cachedWeatherJson = prefs[Keys.CACHED_WEATHER_JSON] ?: "",
             cachedWeatherTimestamp = prefs[Keys.CACHED_WEATHER_TS] ?: 0L,
             alarmsJson = prefs[Keys.ALARMS_JSON] ?: "[]",
-            timersJson = prefs[Keys.TIMERS_JSON] ?: "[]"
+            timersJson = prefs[Keys.TIMERS_JSON] ?: "[]",
+            smartStackEnabled = prefs[Keys.SMART_STACK_ENABLED] ?: false,
+            idleChromeFadeEnabled = prefs[Keys.IDLE_CHROME_FADE_ENABLED] ?: true,
+            sunriseRampEnabled = prefs[Keys.SUNRISE_RAMP_ENABLED] ?: false,
+            sunriseRampMinutes = (prefs[Keys.SUNRISE_RAMP_MINUTES] ?: 8).coerceIn(5, 15)
         )
     }
 
@@ -298,6 +310,22 @@ class StandByPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.TIMERS_JSON] = json }
     }
 
+    suspend fun setSmartStackEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SMART_STACK_ENABLED] = enabled }
+    }
+
+    suspend fun setIdleChromeFadeEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.IDLE_CHROME_FADE_ENABLED] = enabled }
+    }
+
+    suspend fun setSunriseRampEnabled(enabled: Boolean) {
+        context.dataStore.edit { it[Keys.SUNRISE_RAMP_ENABLED] = enabled }
+    }
+
+    suspend fun setSunriseRampMinutes(minutes: Int) {
+        context.dataStore.edit { it[Keys.SUNRISE_RAMP_MINUTES] = minutes.coerceIn(5, 15) }
+    }
+
     suspend fun restoreSettings(snapshot: StandBySettings) {
         context.dataStore.edit { prefs ->
             prefs[Keys.ALLOW_WIRED] = snapshot.allowWired
@@ -334,6 +362,10 @@ class StandByPreferences(private val context: Context) {
             }
             prefs[Keys.ALARMS_JSON] = snapshot.alarmsJson
             prefs[Keys.TIMERS_JSON] = snapshot.timersJson
+            prefs[Keys.SMART_STACK_ENABLED] = snapshot.smartStackEnabled
+            prefs[Keys.IDLE_CHROME_FADE_ENABLED] = snapshot.idleChromeFadeEnabled
+            prefs[Keys.SUNRISE_RAMP_ENABLED] = snapshot.sunriseRampEnabled
+            prefs[Keys.SUNRISE_RAMP_MINUTES] = snapshot.sunriseRampMinutes.coerceIn(5, 15)
         }
     }
 }

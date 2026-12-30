@@ -54,6 +54,10 @@ object SettingsBackupCodec {
             put("weatherCityLabel", settings.weatherCityLabel)
             put("alarmsJson", sanitizeJsonArrayString(settings.alarmsJson))
             put("timersJson", sanitizeJsonArrayString(settings.timersJson))
+            put("smartStackEnabled", settings.smartStackEnabled)
+            put("idleChromeFadeEnabled", settings.idleChromeFadeEnabled)
+            put("sunriseRampEnabled", settings.sunriseRampEnabled)
+            put("sunriseRampMinutes", settings.sunriseRampMinutes.coerceIn(5, 15))
         }
         return root.toString(2)
     }
@@ -120,7 +124,11 @@ object SettingsBackupCodec {
             cachedWeatherJson = defaults.cachedWeatherJson,
             cachedWeatherTimestamp = defaults.cachedWeatherTimestamp,
             alarmsJson = root.optSafeJsonArrayString("alarmsJson"),
-            timersJson = root.optSafeJsonArrayString("timersJson")
+            timersJson = root.optSafeJsonArrayString("timersJson"),
+            smartStackEnabled = root.optSafeBoolean("smartStackEnabled", defaults.smartStackEnabled),
+            idleChromeFadeEnabled = root.optSafeBoolean("idleChromeFadeEnabled", defaults.idleChromeFadeEnabled),
+            sunriseRampEnabled = root.optSafeBoolean("sunriseRampEnabled", defaults.sunriseRampEnabled),
+            sunriseRampMinutes = root.optSafeInt("sunriseRampMinutes", defaults.sunriseRampMinutes).coerceIn(5, 15)
         )
     }
 

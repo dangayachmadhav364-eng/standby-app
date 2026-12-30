@@ -103,6 +103,7 @@ import com.personal.standby.ui.theme.LumeTouch
 import com.personal.standby.widget.LiveClockWidgetProvider
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
+import kotlin.math.roundToInt
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 
@@ -359,8 +360,12 @@ private fun LumeSettingsScreen(
                     false
                 }
                 withContext(Dispatchers.Main) {
-                    if (restored) {
-                        LiveClockWidgetProvider.refreshAll(context)
+                    if (restored && decoded != null) {
+                        LiveClockWidgetProvider.syncPrefs(
+                            context = context,
+                            accentColorArgb = decoded.accentColorArgb,
+                            overlayLaunchEnabled = decoded.overlayLaunchEnabled
+                        )
                         backupStatusIsError = false
                         backupStatusText = "Restored settings · re-pick Photos folder if used"
                     } else {
@@ -391,7 +396,7 @@ private fun LumeSettingsScreen(
             Column(modifier = Modifier.weight(1f), verticalArrangement = Arrangement.spacedBy(2.dp)) {
                 Text("Lume", color = LumeColors.TextPrimary, fontSize = 30.sp, fontWeight = FontWeight.Bold)
                 Text(
-                    "OLED horology · 9 dials, widgets, media & alarms",
+                    "OLED horology · 10 dials, widgets, media & alarms",
                     color = LumeColors.TextSecondary,
                     fontSize = 13.sp
                 )
@@ -635,7 +640,7 @@ private fun LumeSettingsScreen(
 
         // CARD 1: DIAL & APPEARANCE
         SettingsCard(title = "DIAL & APPEARANCE") {
-            // Direct 9-Face Chip Strip
+            // Direct 10-Face Chip Strip
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
@@ -694,7 +699,14 @@ private fun LumeSettingsScreen(
                             )
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { prefs.setAccentColor(preset.accentArgb) }
+                                scope.launch {
+                                    prefs.setAccentColor(preset.accentArgb)
+                                    LiveClockWidgetProvider.syncPrefs(
+                                        context = context,
+                                        accentColorArgb = preset.accentArgb,
+                                        overlayLaunchEnabled = settings.overlayLaunchEnabled
+                                    )
+                                }
                             }
                             .padding(horizontal = 14.dp),
                         verticalAlignment = Alignment.CenterVertically,
@@ -735,7 +747,14 @@ private fun LumeSettingsScreen(
                             .size(LumeTouch.CompactTarget)
                             .clickable {
                                 haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                                scope.launch { prefs.setAccentColor(argb) }
+                                scope.launch {
+                                    prefs.setAccentColor(argb)
+                                    LiveClockWidgetProvider.syncPrefs(
+                                        context = context,
+                                        accentColorArgb = argb,
+                                        overlayLaunchEnabled = settings.overlayLaunchEnabled
+                                    )
+                                }
                             },
                         contentAlignment = Alignment.Center
                     ) {
@@ -849,7 +868,11 @@ private fun LumeSettingsScreen(
             OledToggleRow("Overlay Mode (Skip Screen Time)", settings.overlayLaunchEnabled, accent) { enabled ->
                 scope.launch {
                     prefs.setOverlayLaunchEnabled(enabled)
-                    LiveClockWidgetProvider.refreshAll(context)
+                    LiveClockWidgetProvider.syncPrefs(
+                        context = context,
+                        accentColorArgb = settings.accentColorArgb,
+                        overlayLaunchEnabled = enabled
+                    )
                 }
                 if (enabled && !perms.overlay) {
                     Toast.makeText(context, "Grant 'Appear on top' to enable Overlay Mode", Toast.LENGTH_LONG).show()
@@ -857,7 +880,13 @@ private fun LumeSettingsScreen(
                 }
             }
             HorizontalDivider(color = LumeColors.Divider, modifier = Modifier.padding(vertical = LumeSpace.Xs))
-            OledToggleRow("Ambient Album-Art Glow (Media)", settings.ambientAlbumGlowEnabled, accent) {
+            OledToggleRow("Smart Stack Auto-Rotate (Widgets)", settings.smartStackEnabled, accent) {
+                scope.launch { prefs.setSmartStackEnabled(it) }
+            }
+            OledToggleRow("Auto-Fade Idle Controls (Widgets)", settings.idleChromeFadeEnabled, accent) {
+                scope.launch { prefs.setIdleChromeFadeEnabled(it) }
+            }
+            OledToggleRow("Media Ambient Glow", settings.ambientAlbumGlowEnabled, accent) {
                 scope.launch { prefs.setAmbientAlbumGlowEnabled(it) }
             }
             OledToggleRow("Auto-Fade Bedside HUD (4s)", settings.autoFadeHudEnabled, accent) {
@@ -871,6 +900,29 @@ private fun LumeSettingsScreen(
             }
             OledToggleRow("Lock-Screen Privacy (Hide Calendar & Photos)", settings.lockScreenPrivacyEnabled, accent) {
                 scope.launch { prefs.setLockScreenPrivacyEnabled(it) }
+            }
+            OledToggleRow("Sunrise Wake-Up Ramp (Pre-Alarm)", settings.sunriseRampEnabled, accent) {
+                scope.launch { prefs.setSunriseRampEnabled(it) }
+            }
+            if (settings.sunriseRampEnabled) {
+                Column(modifier = Modifier.padding(top = LumeSpace.Xs)) {
+                    Text(
+                        text = "Sunrise ramp duration: ${settings.sunriseRampMinutes} min",
+                        color = LumeColors.TextSecondary,
+                        fontSize = 12.5.sp
+                    )
+                    Slider(
+                        value = settings.sunriseRampMinutes.toFloat(),
+                        onValueChange = { scope.launch { prefs.setSunriseRampMinutes(it.roundToInt().coerceIn(5, 15)) } },
+                        valueRange = 5f..15f,
+                        steps = 9,
+                        colors = SliderDefaults.colors(
+                            thumbColor = accent,
+                            activeTrackColor = accent,
+                            inactiveTrackColor = LumeColors.SwitchUncheckedTrack
+                        )
+                    )
+                }
             }
             OledToggleRow("Auto Night Mode (Crimson Tint)", settings.nightModeEnabled, accent) {
                 scope.launch { prefs.setNightModeEnabled(it) }

@@ -1,6 +1,8 @@
 package com.personal.standby.ui
 
+import android.app.Activity
 import android.content.Context
+import android.content.ContextWrapper
 import android.content.Intent
 import android.graphics.ColorMatrix
 import android.graphics.ColorMatrixColorFilter
@@ -59,6 +61,8 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.drawBehind
+import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.asComposeRenderEffect
 import androidx.compose.ui.graphics.graphicsLayer
@@ -67,6 +71,7 @@ import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
 import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
@@ -78,6 +83,7 @@ import com.personal.standby.alarm.AlarmJsonCodec
 import com.personal.standby.alarm.AlarmReceiver
 import com.personal.standby.alarm.AlarmScheduler
 import com.personal.standby.alarm.AlarmStateBus
+import com.personal.standby.alarm.SunriseRampPolicy
 import com.personal.standby.data.BatteryTelemetry
 import com.personal.standby.data.CalendarEventItem
 import com.personal.standby.data.CalendarRepository
@@ -88,6 +94,7 @@ import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NotificationAlertBus
 import com.personal.standby.media.NowPlayingState
+import com.personal.standby.media.SleepSoundEngine
 import com.personal.standby.media.SleepTimerManager
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
@@ -105,6 +112,8 @@ import com.personal.standby.ui.components.LumeSegmentedTabs
 import com.personal.standby.ui.components.NotificationBannerOverlay
 import com.personal.standby.ui.components.StopwatchCard
 import com.personal.standby.ui.components.TuneIcon
+import com.personal.standby.ui.components.WorldCityPickerSheet
+import com.personal.standby.ui.components.WorldCitySlotEditor
 import com.personal.standby.ui.faces.ChronoStateHolder
 import com.personal.standby.ui.faces.ClockTickPolicy
 import com.personal.standby.ui.faces.StandByClockFaceHost
@@ -120,6 +129,7 @@ import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import com.personal.standby.ui.theme.LumeTouch
 import com.personal.standby.ui.theme.lumePressScale
+import com.personal.standby.widget.LiveClockWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -182,6 +192,9 @@ fun StandByRootScreen(
     var lastOverlay by remember { mutableStateOf(ActiveOverlay.FACE_PICKER) }
     val displayOverlay = if (activeOverlay != ActiveOverlay.NONE) activeOverlay else lastOverlay
 
+    var cityPickerSlot by remember { mutableStateOf<Int?>(null) }
+    var lastCityPickerSlot by remember { mutableIntStateOf(0) }
+
     val ringingAlert by AlarmStateBus.ringing.collectAsState()
     var lastRingingAlert by remember { mutableStateOf(ringingAlert) }
     val displayRingingAlert = ringingAlert ?: lastRingingAlert
@@ -229,9 +242,95 @@ fun StandByRootScreen(
         if (activeOverlay != ActiveOverlay.NONE && lastOverlay != activeOverlay) {
             lastOverlay = activeOverlay
         }
+        cityPickerSlot?.let { slot ->
+            if (lastCityPickerSlot != slot) {
+                lastCityPickerSlot = slot
+            }
+        }
         if (ringingAlert != null && lastRingingAlert != ringingAlert) {
             lastRingingAlert = ringingAlert
         }
+    }
+
+    val locale = LocalLocale.current.platformLocale
+    val alarmScheduler = remember(context) { AlarmScheduler(context) }
+    val dayFormatter = remember(locale) { SimpleDateFormat("EEE", locale) }
+    val nextAlarmTriggerMs = remember(minuteEpoch, settings.alarmsJson, alarmScheduler) {
+        alarmScheduler.getNextSystemAlarmMillis()
+    }
+    val nextAlarmLabel = remember(nextAlarmTriggerMs, use24Hour, dayFormatter) {
+        nextAlarmTriggerMs?.let {
+            val day = dayFormatter.format(Date(it))
+            "$day ${TimeFormatHelper.formatShortTime(it, use24Hour)}"
+        }
+    }
+
+    // Pre-alarm Sunrise Wake-Up Ramp (warm wash + gentle Activity brightness lift)
+    var sunriseRamp by remember { mutableStateOf(SunriseRampPolicy.INACTIVE) }
+    LaunchedEffect(settings.sunriseRampEnabled, settings.sunriseRampMinutes, nextAlarmTriggerMs) {
+        if (!settings.sunriseRampEnabled || nextAlarmTriggerMs == null) {
+            sunriseRamp = SunriseRampPolicy.INACTIVE
+            return@LaunchedEffect
+        }
+        while (true) {
+            val state = SunriseRampPolicy.evaluate(
+                nowMillis = System.currentTimeMillis(),
+                nextAlarmEpochMs = nextAlarmTriggerMs,
+                enabled = true,
+                rampDurationMinutes = settings.sunriseRampMinutes.coerceIn(5, 15)
+            )
+            sunriseRamp = state
+            delay(if (state.active) 1_000L else 5_000L)
+        }
+    }
+
+    // Gently lift window brightness during sunrise ramp when hosted by an Activity, restoring cleanly after
+    val localContext = LocalContext.current
+    val hostActivity = remember(localContext) { localContext.findActivity() }
+    val savedBrightnessRef = remember(hostActivity) { floatArrayOf(Float.NaN) }
+    DisposableEffect(hostActivity) {
+        onDispose {
+            val activity = hostActivity
+            val saved = savedBrightnessRef[0]
+            if (activity != null && !saved.isNaN()) {
+                try {
+                    val lp = activity.window.attributes
+                    lp.screenBrightness = saved
+                    activity.window.attributes = lp
+                } catch (_: Exception) {}
+                savedBrightnessRef[0] = Float.NaN
+            }
+        }
+    }
+    LaunchedEffect(hostActivity, sunriseRamp.active, sunriseRamp.targetBrightness, telemetry.isOverheating) {
+        val activity = hostActivity ?: return@LaunchedEffect
+        try {
+            val lp = activity.window.attributes
+            if (sunriseRamp.active && !telemetry.isOverheating) {
+                if (savedBrightnessRef[0].isNaN()) {
+                    savedBrightnessRef[0] = lp.screenBrightness
+                }
+                val target = sunriseRamp.targetBrightness.coerceIn(0.05f, 0.75f)
+                if (lp.screenBrightness != target) {
+                    lp.screenBrightness = target
+                    activity.window.attributes = lp
+                }
+            } else if (!savedBrightnessRef[0].isNaN()) {
+                lp.screenBrightness = savedBrightnessRef[0]
+                activity.window.attributes = lp
+                savedBrightnessRef[0] = Float.NaN
+            }
+        } catch (_: Exception) {}
+    }
+
+    // Keep home screen widget SharedPreferences mirror synced without main-thread DataStore reads
+    LaunchedEffect(settings.accentColorArgb, settings.overlayLaunchEnabled, nextAlarmLabel) {
+        LiveClockWidgetProvider.syncPrefs(
+            context = context,
+            accentColorArgb = settings.accentColorArgb,
+            overlayLaunchEnabled = settings.overlayLaunchEnabled,
+            nextAlarmLabel = nextAlarmLabel
+        )
     }
 
     // Display Sleep (*Never*, *20s*, *Auto in Dark*) + Nudge/Tap-to-Wake
@@ -242,18 +341,20 @@ fun StandByRootScreen(
         nightModeActive,
         wakeSeq,
         activeOverlay,
+        cityPickerSlot,
         ringingAlert,
         notifAlert,
+        sunriseRamp.active,
         horizontalPagerState.currentPage,
         verticalFacePagerState.currentPage
     ) {
         isDisplayAsleep = false
-        if (settings.displaySleepMode == DisplaySleepMode.NEVER) return@LaunchedEffect
+        if (settings.displaySleepMode == DisplaySleepMode.NEVER || sunriseRamp.active) return@LaunchedEffect
         delay(DisplaySleepPolicy.SLEEP_IDLE_MS)
         isDisplayAsleep = DisplaySleepPolicy.shouldSleep(
             mode = settings.displaySleepMode,
             nightModeActive = nightModeActive,
-            hasActiveOverlay = activeOverlay != ActiveOverlay.NONE,
+            hasActiveOverlay = activeOverlay != ActiveOverlay.NONE || cityPickerSlot != null,
             hasRingingAlert = ringingAlert != null,
             hasNotificationBanner = notifAlert != null,
             idleDurationMs = DisplaySleepPolicy.SLEEP_IDLE_MS
@@ -278,11 +379,12 @@ fun StandByRootScreen(
         settings.autoFadeHudEnabled,
         hudInteractionSeq,
         activeOverlay,
+        cityPickerSlot,
         ringingAlert,
         horizontalPagerState.currentPage,
         verticalFacePagerState.currentPage
     ) {
-        if (!settings.autoFadeHudEnabled || activeOverlay != ActiveOverlay.NONE || ringingAlert != null) {
+        if (!settings.autoFadeHudEnabled || activeOverlay != ActiveOverlay.NONE || cityPickerSlot != null || ringingAlert != null) {
             hudVisible = true
         } else {
             hudVisible = true
@@ -297,18 +399,7 @@ fun StandByRootScreen(
     )
     val showHud by remember { derivedStateOf { hudAlpha > 0.01f } }
 
-    val locale = LocalLocale.current.platformLocale
-    val alarmScheduler = remember(context) { AlarmScheduler(context) }
-    val dayFormatter = remember(locale) { SimpleDateFormat("EEE", locale) }
-    val nextAlarmLabel = remember(minuteEpoch, settings.alarmsJson, use24Hour, alarmScheduler, dayFormatter) {
-        val ms = alarmScheduler.getNextSystemAlarmMillis()
-        ms?.let {
-            val day = dayFormatter.format(Date(it))
-            "$day ${TimeFormatHelper.formatShortTime(it, use24Hour)}"
-        }
-    }
-
-    // Global Media Sleep Timer watcher: pauses playback cleanly even if user swiped back to Clocks
+    // Global Media Sleep Timer watcher: pauses playback & stops offline sleep sounds even after swiping away
     LaunchedEffect(SleepTimerManager.endEpochMs) {
         val targetEnd = SleepTimerManager.endEpochMs
         if (targetEnd <= 0L) return@LaunchedEffect
@@ -317,6 +408,7 @@ fun StandByRootScreen(
         if (SleepTimerManager.endEpochMs == targetEnd && targetEnd > 0L) {
             SleepTimerManager.cancel()
             mediaBridge.pause()
+            SleepSoundEngine.stop()
         }
     }
 
@@ -374,6 +466,11 @@ fun StandByRootScreen(
         }
     }
 
+    Box(
+        modifier = Modifier
+            .fillMaxSize()
+            .background(Color.Black)
+    ) {
     Box(
         modifier = Modifier
             .fillMaxSize()
@@ -447,6 +544,13 @@ fun StandByRootScreen(
                                     val updated = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
                                     scope.launch { prefs.setWorldTimeCitiesCsv(updated) }
                                 },
+                                onOpenCityPicker = { slot ->
+                                    wakeSeq++
+                                    hudInteractionSeq++
+                                    cityPickerSlot = slot
+                                },
+                                sunriseEpochMs = weather?.sunriseEpochMs,
+                                sunsetEpochMs = weather?.sunsetEpochMs,
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .graphicsLayer {
@@ -485,6 +589,17 @@ fun StandByRootScreen(
                             nowPlaying = nowPlaying,
                             mediaBridge = mediaBridge,
                             nightModeActive = nightModeActive,
+                            smartStackEnabled = settings.smartStackEnabled,
+                            idleChromeFadeEnabled = settings.idleChromeFadeEnabled,
+                            albumGlowEnabled = settings.ambientAlbumGlowEnabled,
+                            onUserInteraction = {
+                                wakeSeq++
+                                if (settings.autoFadeHudEnabled) {
+                                    hudVisible = true
+                                    hudInteractionSeq++
+                                }
+                            },
+                            controlsVisible = if (settings.idleChromeFadeEnabled) hudVisible else true,
                             onCycleLeft = {
                                 hudInteractionSeq++
                                 val next = WidgetType.entries[(settings.leftWidget.ordinal + 1) % WidgetType.entries.size]
@@ -843,6 +958,33 @@ fun StandByRootScreen(
             }
         )
 
+        // Interactive World City Picker overlay (glass sheet respecting Night Mode & overheating)
+        AnimatedVisibility(
+            visible = cityPickerSlot != null,
+            enter = fadeIn(LumeMotion.sheetFadeIn()),
+            exit = fadeOut(LumeMotion.sheetFadeOut())
+        ) {
+            WorldCityPickerSheet(
+                slotIndex = cityPickerSlot ?: lastCityPickerSlot,
+                currentCsv = settings.worldTimeCitiesCsv,
+                accentColor = accentColor,
+                nightModeActive = nightModeActive,
+                isOverheating = telemetry.isOverheating,
+                use24Hour = use24Hour,
+                minuteEpoch = minuteEpoch,
+                onSelectCity = { slot, code ->
+                    val updated = WorldCitySlotEditor.replaceCitySlot(settings.worldTimeCitiesCsv, slot, code)
+                    scope.launch { prefs.setWorldTimeCitiesCsv(updated) }
+                    cityPickerSlot = null
+                    hudInteractionSeq++
+                },
+                onDismiss = {
+                    cityPickerSlot = null
+                    hudInteractionSeq++
+                }
+            )
+        }
+
         // Pure OLED #000000 Display Sleep curtain (wakes on tap or MotionWakeMonitor nudge)
         AnimatedVisibility(
             visible = isDisplayAsleep,
@@ -863,6 +1005,38 @@ fun StandByRootScreen(
             )
         }
     }
+
+    // Sunrise Wake-Up Ramp warm wash sits outside the red RenderEffect layer so dawn amber/gold stays true
+    if (sunriseRamp.active && !telemetry.isOverheating) {
+        val rampColor = Color(sunriseRamp.argbColor)
+        val rampAlpha = (0.04f + 0.34f * sunriseRamp.progress).coerceIn(0f, 0.38f)
+        Box(
+            modifier = Modifier
+                .fillMaxSize()
+                .drawBehind {
+                    val horizonCenter = Offset(size.width * 0.5f, size.height * 0.92f)
+                    val radius = size.maxDimension * 0.95f
+                    drawRect(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                rampColor.copy(alpha = rampAlpha),
+                                rampColor.copy(alpha = rampAlpha * 0.42f),
+                                Color.Transparent
+                            ),
+                            center = horizonCenter,
+                            radius = radius
+                        )
+                    )
+                }
+        )
+    }
+    }
+}
+
+private tailrec fun Context.findActivity(): Activity? = when (this) {
+    is Activity -> this
+    is ContextWrapper -> baseContext.findActivity()
+    else -> null
 }
 
 @Composable
@@ -952,7 +1126,7 @@ private fun FaceAndColorPickerOverlay(
                 )
             }
 
-            // 9 Clock Faces Row
+            // 10 Clock Faces Row
             LazyRow(horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
                 items(
                     items = ClockFaceId.entries,

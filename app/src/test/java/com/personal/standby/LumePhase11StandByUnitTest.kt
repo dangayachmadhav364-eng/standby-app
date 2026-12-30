@@ -181,7 +181,11 @@ class LumePhase11StandByUnitTest {
             selectedFace = ClockFaceId.WORLD_MAP,
             displaySleepMode = DisplaySleepMode.AUTO_DARK,
             standByNotificationsEnabled = false,
-            notificationTapToReveal = false
+            notificationTapToReveal = false,
+            smartStackEnabled = true,
+            idleChromeFadeEnabled = false,
+            sunriseRampEnabled = true,
+            sunriseRampMinutes = 12
         )
         val encoded = SettingsBackupCodec.encode(original)
         val decoded = SettingsBackupCodec.decode(encoded)
@@ -190,5 +194,23 @@ class LumePhase11StandByUnitTest {
         assertEquals(DisplaySleepMode.AUTO_DARK, decoded.displaySleepMode)
         assertFalse(decoded.standByNotificationsEnabled)
         assertFalse(decoded.notificationTapToReveal)
+        assertTrue(decoded.smartStackEnabled)
+        assertFalse(decoded.idleChromeFadeEnabled)
+        assertTrue(decoded.sunriseRampEnabled)
+        assertEquals(12, decoded.sunriseRampMinutes)
+
+        // Legacy v1 payload omitting Phase 12 keys still imports cleanly with safe defaults
+        val legacyDecoded = SettingsBackupCodec.decode("""{"schemaVersion":1,"app":"lume"}""")
+        assertNotNull(legacyDecoded)
+        assertFalse(legacyDecoded!!.smartStackEnabled)
+        assertTrue(legacyDecoded.idleChromeFadeEnabled)
+        assertFalse(legacyDecoded.sunriseRampEnabled)
+        assertEquals(8, legacyDecoded.sunriseRampMinutes)
+
+        // Out-of-range sunriseRampMinutes clamps to 5..15
+        val clampedLow = SettingsBackupCodec.decode("""{"schemaVersion":1,"app":"lume","sunriseRampMinutes":1}""")
+        val clampedHigh = SettingsBackupCodec.decode("""{"schemaVersion":1,"app":"lume","sunriseRampMinutes":45}""")
+        assertEquals(5, clampedLow!!.sunriseRampMinutes)
+        assertEquals(15, clampedHigh!!.sunriseRampMinutes)
     }
 }

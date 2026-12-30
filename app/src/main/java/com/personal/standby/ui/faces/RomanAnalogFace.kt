@@ -107,6 +107,7 @@ fun RomanAnalogFace(
     beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val locale = LocalLocale.current.platformLocale
@@ -156,11 +157,11 @@ fun RomanAnalogFace(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(20.dp),
+            .background(if (compact) Color.Transparent else Color.Black)
+            .padding(all = if (compact) 4.dp else 20.dp),
         contentAlignment = Alignment.Center
     ) {
-        val dialSize = (min(maxWidth.value, maxHeight.value) * 0.88f).dp
+        val dialSize = (min(maxWidth.value, maxHeight.value) * if (compact) 0.94f else 0.88f).dp
         Canvas(modifier = Modifier.size(dialSize)) {
             val angles = computeAnalogAngles(timeMillisProvider(), beatMode)
             val radius = size.minDimension * 0.485f
@@ -217,7 +218,7 @@ fun RomanAnalogFace(
             drawCircle(Color(0xFF333036), radius * 0.595f, center, style = Stroke((radius * 0.006f).coerceAtLeast(0.8f)))
 
             // Roman numerals
-            numeralPaint.textSize = (radius * 0.155f).coerceAtLeast(11f)
+            numeralPaint.textSize = (radius * 0.155f).coerceAtLeast(if (compact) 9f else 11f)
             val textR = radius * 0.735f
             numerals.forEachIndexed { idx, numeral ->
                 val rad = (idx * 30.0 - 90.0) * (PI / 180.0)
@@ -227,8 +228,8 @@ fun RomanAnalogFace(
             }
 
             // Signature micro-typography
-            brandPaint.textSize = (radius * 0.082f).coerceAtLeast(10f)
-            subPaint.textSize = (radius * 0.042f).coerceAtLeast(7.5f)
+            brandPaint.textSize = (radius * 0.082f).coerceAtLeast(if (compact) 7.5f else 10f)
+            subPaint.textSize = (radius * 0.042f).coerceAtLeast(if (compact) 5.5f else 7.5f)
             drawContext.canvas.nativeCanvas.drawText("LUME", center.x, center.y - radius * 0.30f, brandPaint)
             drawContext.canvas.nativeCanvas.drawText("CLASSIQUE", center.x, center.y - radius * 0.215f, subPaint)
 
@@ -250,7 +251,7 @@ fun RomanAnalogFace(
                 cornerRadius = CornerRadius(radius * 0.020f, radius * 0.020f),
                 style = Stroke(width = (radius * 0.011f).coerceAtLeast(1.1f))
             )
-            datePaint.textSize = (radius * 0.090f).coerceAtLeast(10f)
+            datePaint.textSize = (radius * 0.090f).coerceAtLeast(if (compact) 7.5f else 10f)
             drawContext.canvas.nativeCanvas.drawText(
                 dayOfMonth,
                 dateCenter.x,

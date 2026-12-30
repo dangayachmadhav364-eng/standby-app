@@ -5,7 +5,7 @@
   <meta name="viewport" content="width=device-width, initial-scale=1.0" />
   <meta name="color-scheme" content="dark" />
   <meta name="theme-color" content="#000000" />
-  <meta name="description" content="Lume is an OLED-safe Android bedside StandBy clock built with Jetpack Compose and Material 3. Nine horological clock faces, lock-screen activation, instant unplug killswitch, and a lean signed 2.2 MB APK." />
+  <meta name="description" content="Lume is an OLED-safe Android bedside StandBy clock built with Jetpack Compose and Material 3. Ten horological clock faces including World Map, Live Activity Pill, hardware monochrome red Night Mode, lock-screen activation, instant unplug killswitch, and a lean signed R8 APK." />
   <title>Lume — OLED Bedside StandBy Clock for Android</title>
   <style>
     :root {
@@ -1465,7 +1465,7 @@
       color: var(--text-primary);
     }
 
-    /* ── 9 Clock Faces Catalog Strip (exact 3x3 on tablet/desktop, zero orphans) ── */
+    /* ── 10 Clock Faces Catalog Strip (exact 5x2 on desktop, 2x5 on tablet, zero orphans) ── */
     .faces-grid {
       display: grid;
       grid-template-columns: 1fr;
@@ -1479,9 +1479,9 @@
       }
     }
 
-    @media (min-width: 780px) {
+    @media (min-width: 960px) {
       .faces-grid {
-        grid-template-columns: repeat(3, minmax(0, 1fr));
+        grid-template-columns: repeat(5, minmax(0, 1fr));
       }
     }
 
@@ -1890,7 +1890,7 @@
           </svg>
         </span>
         <span>Lume</span>
-        <span class="brand-tag" id="navVersionTag">v2.9.5</span>
+        <span class="brand-tag" id="navVersionTag">Latest</span>
       </a>
 
       <nav class="nav-links" aria-label="Primary">
@@ -1901,7 +1901,7 @@
       </nav>
 
       <div class="nav-actions">
-        <a class="btn btn-primary btn-sm" id="navDownloadBtn" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/download/v2.9.5/Lume-v2.9.5.apk" rel="noopener noreferrer">
+        <a class="btn btn-primary btn-sm" id="navDownloadBtn" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/latest" rel="noopener noreferrer">
           Download APK
         </a>
       </div>
@@ -1939,11 +1939,11 @@
           </h1>
 
           <p class="hero-sub">
-            An OLED-safe bedside StandBy clock crafted in pure Jetpack Compose and Material 3. Nine horological faces, lock-screen activation, instant unplug killswitch, and zero telemetry.
+            An OLED-safe bedside StandBy clock crafted in pure Jetpack Compose and Material 3. Ten horological faces including World Map, Live Activity Pill, hardware monochrome red Night Mode, instant unplug killswitch, and zero telemetry.
           </p>
 
           <div class="hero-ctas">
-            <a class="btn btn-primary" id="heroDownloadBtn" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/download/v2.9.5/Lume-v2.9.5.apk" rel="noopener noreferrer">
+            <a class="btn btn-primary" id="heroDownloadBtn" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/latest" rel="noopener noreferrer">
               <svg width="17" height="17" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <path d="M21 15v4a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2v-4"/>
                 <polyline points="7 10 12 15 17 10"/>
@@ -1961,8 +1961,8 @@
           </div>
 
           <div class="hero-meta">
-            <span><i aria-hidden="true"></i><span id="heroSizeMeta">2.27 MB R8 APK</span></span>
-            <span><i aria-hidden="true"></i><span>9 Clock Faces · 3 Beat Modes</span></span>
+            <span><i aria-hidden="true"></i><span id="heroSizeMeta">Signed R8 APK</span></span>
+            <span><i aria-hidden="true"></i><span>10 Clock Faces · 3 Beat Modes</span></span>
             <span><i aria-hidden="true"></i><span>v2+v3 Signed</span></span>
           </div>
         </div>
@@ -2026,26 +2026,26 @@
           <div class="release-version-block">
             <span class="release-pill">
               <span class="release-pill-dot" aria-hidden="true"></span>
-              <span id="releaseTag">v2.9.5</span>
+              <span id="releaseTag">Latest</span>
             </span>
             <div>
               <div style="font-size:0.9rem;font-weight:600;color:var(--text-primary);" id="releaseTitle">Latest Signed Release</div>
-              <div class="release-meta-text mono" id="releaseMeta">2.27 MB · R8-shrunk APK</div>
+              <div class="release-meta-text mono" id="releaseMeta">R8-shrunk APK · v3.2.1 CI / v3.3.0 in progress</div>
             </div>
           </div>
 
           <div class="release-sha-box">
             <div class="release-sha-row">
               <span class="sha-label">SHA-256</span>
-              <code class="sha-code" id="shaDisplay">a5a14312ce19eb352cfca77a842129fb880dacad893dd8f5bb468633e5cff49a</code>
+              <code class="sha-code" id="shaDisplay">Published in SHA256SUMS.txt on Release</code>
             </div>
             <div class="release-note" id="releaseNote">
-              Signed with <span class="mono">CN=Lume Release</span> (v2+v3) for seamless in-place updates over previous builds.
+              Signed with <span class="mono">CN=Lume Release</span> (v2+v3) for seamless in-place updates over previous release builds.
             </div>
           </div>
 
           <div class="release-actions">
-            <button type="button" class="btn-copy" id="copyShaBtn" aria-label="Copy SHA-256 checksum">
+            <button type="button" class="btn-copy" id="copyShaBtn" aria-label="Copy SHA-256 checksum" disabled>
               <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
                 <rect x="9" y="9" width="13" height="13" rx="2"/>
                 <path d="M5 15H4a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9a2 2 0 0 1 2 2v1"/>
@@ -2053,7 +2053,7 @@
               <span id="copyShaText">Copy SHA-256</span>
             </button>
 
-            <a class="btn btn-secondary btn-sm" id="releaseNotesLink" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/tag/v2.9.5" target="_blank" rel="noopener noreferrer">
+            <a class="btn btn-secondary btn-sm" id="releaseNotesLink" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/latest" target="_blank" rel="noopener noreferrer">
               Release Notes
             </a>
           </div>
@@ -2203,7 +2203,7 @@
           </div>
         </div>
 
-        <!-- All 9 Faces Catalog -->
+        <!-- All 10 Faces Catalog -->
         <div id="faces" style="padding-top:28px;">
           <div class="faces-grid reveal">
             <button type="button" class="face-chip" data-jump-face="chronograph">
@@ -2239,6 +2239,10 @@
               <span class="face-chip-desc">Dual-zone bezel with tappable city slots</span>
             </div>
             <div class="face-chip">
+              <div class="face-chip-top"><span class="face-chip-name">World Map</span><span class="face-chip-badge">OLED</span></div>
+              <span class="face-chip-desc">Dot-matrix map with live solar terminator</span>
+            </div>
+            <div class="face-chip">
               <div class="face-chip-top"><span class="face-chip-name">Solar</span><span class="face-chip-badge">Digital</span></div>
               <span class="face-chip-desc">Dynamic dawn-to-dusk gradient telemetry</span>
             </div>
@@ -2264,11 +2268,11 @@
                 <polyline points="12 7 12 12 15.5 14"/>
               </svg>
             </div>
-            <h3>9 Horological Clock Faces</h3>
-            <p>Six analog dials and three digital faces with 1Hz Quartz, 8Hz High-Beat, and continuous VSync Sweep movement modes—only invalidating Compose's draw phase.</p>
+            <h3>10 Horological Clock Faces</h3>
+            <p>Six analog dials, a dot-matrix World Map with live solar terminator, and three digital faces with 1Hz Quartz, 8Hz High-Beat, and continuous VSync Sweep modes—only invalidating Compose's draw phase.</p>
             <div class="feature-code">
               <span>ClockFaceRegistry</span>
-              <span>ChronoStateHolder</span>
+              <span>WorldMapMath</span>
             </div>
           </article>
 
@@ -2280,10 +2284,10 @@
               </svg>
             </div>
             <h3>Lock-Screen Activation</h3>
-            <p>Launches directly over the lock screen on plug-in via full-screen intent, paired with a no-unlock notification action and BAL-opted-in Quick Settings tile.</p>
+            <p>Launches directly over the lock screen on plug-in via full-screen intent, paired with a no-unlock notification action, Live Activity Pill, and Glanceable Notifications (Preview on Tap Only).</p>
             <div class="feature-code">
               <span>USE_FULL_SCREEN_INTENT</span>
-              <span>showWhenLocked</span>
+              <span>LiveActivityPill</span>
             </div>
           </article>
 
@@ -2293,11 +2297,11 @@
                 <polygon points="13 2 3 14 12 14 11 22 21 10 12 10 13 2"/>
               </svg>
             </div>
-            <h3>Instant Unplug Killswitch</h3>
-            <p>Unplugging tears down Lume immediately across Activity, Overlay, and DreamService modes. Re-plugging within 20 seconds auto-resumes silently where you left off.</p>
+            <h3>Killswitch &amp; Display Sleep</h3>
+            <p>Unplugging tears down Lume immediately across Activity, Overlay, and DreamService modes; re-plugging within 20s auto-resumes silently. Optional 20s idle Display Sleep wakes on tap or gentle nudge.</p>
             <div class="feature-code">
               <span>UnplugKillswitchPolicy</span>
-              <span>20s Auto-Resume</span>
+              <span>MotionWakeMonitor</span>
             </div>
           </article>
 
@@ -2307,11 +2311,11 @@
                 <path d="M21 12.79A9 9 0 1 1 11.21 3 7 7 0 0 0 21 12.79Z"/>
               </svg>
             </div>
-            <h3>Pure-Compose Glass &amp; Night Mode</h3>
-            <p>True-black OLED canvas, Night Crimson <span class="mono">#D91E18</span> dimming, WCAG 2.1 AA contrast math across every swatch, and subtle pixel-shift burn-in protection.</p>
+            <h3>Hardware Red Night Mode &amp; Glass</h3>
+            <p>Borderless single-layer <span class="mono">#000000</span> OLED Widgets, hardware monochrome red <span class="mono">RenderEffect</span> Night Mode (zero green/blue subpixels lit), WCAG 2.1 AA contrast math, and pixel-shift burn-in protection.</p>
             <div class="feature-code">
-              <span>LumeColors</span>
-              <span>NightCrimson #D91E18</span>
+              <span>RenderEffect</span>
+              <span>LumeGlassSurface</span>
             </div>
           </article>
 
@@ -2338,8 +2342,8 @@
                 <line x1="12" y1="22.08" x2="12" y2="12"/>
               </svg>
             </div>
-            <h3>Lean 2.27 MB R8 Release APK</h3>
-            <p>Compiled with R8 full-mode minification and resource shrinking, v2+v3 signed in CI, verified by 39 unit tests, <span class="mono">lintRelease</span>, and Android 14 emulator smoke checks.</p>
+            <h3>Lean Signed R8 Release APK</h3>
+            <p>Compiled with R8 full-mode minification and resource shrinking, v2+v3 signed in CI, verified by 75 unit tests (21 Phase 12 pending CI), <span class="mono">lintRelease</span>, and Android 14 emulator smoke checks.</p>
             <div class="feature-code">
               <span>Kotlin + Compose M3</span>
               <span>CI Auto-Release</span>
@@ -2364,7 +2368,7 @@
             <div class="arch-step">
               <span class="arch-step-num">03 / RENDER</span>
               <span class="arch-step-name">OLED Nightstand</span>
-              <span class="arch-step-desc">Renders 9 faces, media, weather, alarms, and charging telemetry with adaptive tick rate.</span>
+              <span class="arch-step-desc">Renders 10 faces, Live Activity Pill, notifications, borderless widgets, media, weather, and alarms with adaptive tick rate.</span>
             </div>
             <div class="arch-step">
               <span class="arch-step-num">04 / TEARDOWN</span>
@@ -2372,16 +2376,19 @@
               <span class="arch-step-desc">Unplugging exits cleanly immediately; re-plugging under 20s resumes silently.</span>
             </div>
           </div>
+          <p style="margin-top:16px;font-size:0.84rem;color:var(--text-muted);line-height:1.55;">
+            <strong style="color:var(--text-secondary);">Upcoming in v3.3.0 (in progress, pending CI):</strong> compact mode across all 10 faces · Smart Stack auto-rotate &amp; auto-fading idle chrome · Sunrise Wake-Up Ramp · offline Sleep Sounds (Brown / Pink / Rain) · interactive World City Picker sheet · real Open-Meteo sunrise, sunset, rain &amp; UV weather.
+          </p>
         </div>
 
         <!-- Stats -->
         <div class="stats-grid reveal">
           <div class="stat-card">
-            <div class="stat-val" id="statSize">2.27<span class="accent-text">MB</span></div>
-            <div class="stat-label">R8-shrunk signed APK</div>
+            <div class="stat-val" id="statSize">R8<span class="accent-text">APK</span></div>
+            <div class="stat-label">Signed release (live size)</div>
           </div>
           <div class="stat-card">
-            <div class="stat-val">9<span class="accent-text">×</span>3</div>
+            <div class="stat-val">10<span class="accent-text">×</span>3</div>
             <div class="stat-label">Clock faces &amp; beat modes</div>
           </div>
           <div class="stat-card">
@@ -2406,8 +2413,8 @@
           <h2 id="cta-title">Ready for your bedside stand.</h2>
           <p>Install directly on Android 14+ (API 34+). Built-in update checker pulls the latest signed APK straight from GitHub Releases with SHA-256 verification.</p>
           <div class="hero-ctas">
-            <a class="btn btn-primary" id="footerDownloadBtn" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/download/v2.9.5/Lume-v2.9.5.apk" rel="noopener noreferrer">
-              Download Lume v2.9.5
+            <a class="btn btn-primary" id="footerDownloadBtn" href="https://github.com/dangayachmadhav364-eng/standby-app/releases/latest" rel="noopener noreferrer">
+              Download Latest Signed APK
             </a>
             <a class="btn btn-secondary" href="https://github.com/dangayachmadhav364-eng/standby-app/releases" target="_blank" rel="noopener noreferrer">
               All Releases
@@ -2416,7 +2423,7 @@
           <div class="install-steps">
             <div class="install-step">
               <span class="install-step-num">01 / DOWNLOAD</span>
-              <span class="install-step-txt">Grab the signed <span class="mono">Lume-v2.9.5.apk</span> (2.27 MB) above.</span>
+              <span class="install-step-txt">Grab the latest signed Lume APK from GitHub Releases above.</span>
             </div>
             <div class="install-step">
               <span class="install-step-num">02 / INSTALL ONCE</span>
@@ -2460,11 +2467,11 @@
       const REPO_API = "https://api.github.com/repos/dangayachmadhav364-eng/standby-app/releases/latest";
       const RELEASES_PREFIX = "https://github.com/dangayachmadhav364-eng/standby-app/releases/";
       const FALLBACK_RELEASE = {
-        tag: "v2.9.5",
-        apkUrl: "https://github.com/dangayachmadhav364-eng/standby-app/releases/download/v2.9.5/Lume-v2.9.5.apk",
-        releaseUrl: "https://github.com/dangayachmadhav364-eng/standby-app/releases/tag/v2.9.5",
-        sizeBytes: 2379280,
-        sha256: "a5a14312ce19eb352cfca77a842129fb880dacad893dd8f5bb468633e5cff49a"
+        tag: "Latest",
+        apkUrl: "https://github.com/dangayachmadhav364-eng/standby-app/releases/latest",
+        releaseUrl: "https://github.com/dangayachmadhav364-eng/standby-app/releases/latest",
+        sizeBytes: 0,
+        sha256: ""
       };
 
       const THEMES = {
@@ -3222,7 +3229,7 @@
       }
 
       function formatMb(bytes) {
-        if (typeof bytes !== "number" || !isFinite(bytes) || bytes <= 0) return "~2.2 MB";
+        if (typeof bytes !== "number" || !isFinite(bytes) || bytes <= 0) return "Signed APK";
         return (bytes / (1024 * 1024)).toFixed(1) + " MB";
       }
 
@@ -3296,8 +3303,6 @@
           if (typeof apk.digest === "string") {
             const m = /^sha256:([0-9a-f]{64})$/i.exec(apk.digest.trim());
             if (m) resolvedSha = m[1].toLowerCase();
-          } else if (tag === FALLBACK_RELEASE.tag) {
-            resolvedSha = FALLBACK_RELEASE.sha256;
           }
 
           if (resolvedSha) {
@@ -3310,7 +3315,7 @@
             if (copyBtn) copyBtn.disabled = true;
           }
         }).catch(function () {
-          // Silent fallback to hardcoded v2.9.5 metadata
+          // Silent fallback to releases/latest link and SHA256SUMS.txt notice
         });
       }
 

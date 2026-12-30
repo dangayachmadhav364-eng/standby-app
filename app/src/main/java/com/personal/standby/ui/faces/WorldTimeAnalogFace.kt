@@ -5,7 +5,8 @@ import android.graphics.Typeface
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
-import androidx.compose.foundation.clickable
+import androidx.compose.foundation.combinedClickable
+import androidx.compose.foundation.interaction.MutableInteractionSource
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.BoxWithConstraints
@@ -36,6 +37,8 @@ import androidx.compose.ui.graphics.StrokeCap
 import androidx.compose.ui.graphics.drawscope.DrawScope
 import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
+import androidx.compose.ui.hapticfeedback.HapticFeedbackType
+import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
@@ -44,6 +47,7 @@ import com.personal.standby.prefs.BeatMode
 import com.personal.standby.ui.theme.LumeColors
 import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeTouch
+import com.personal.standby.ui.theme.lumePressScale
 import java.util.TimeZone
 import kotlin.math.PI
 import kotlin.math.cos
@@ -111,8 +115,10 @@ fun WorldTimeAnalogFace(
     compact: Boolean = false,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    onOpenCityPicker: ((Int) -> Unit)? = null
 ) {
+    val haptic = LocalHapticFeedback.current
     val cities = remember(worldTimeCitiesCsv) { WorldTimeCatalog.resolveCities(worldTimeCitiesCsv) }
     val epochMs = minuteEpoch * 60_000L
     val zoneEntries = remember(cities, minuteEpoch, use24Hour) {
@@ -160,7 +166,7 @@ fun WorldTimeAnalogFace(
         modifier = modifier
             .fillMaxSize()
             .background(if (compact) Color.Transparent else Color.Black)
-            .padding(if (compact) 4.dp else 22.dp),
+            .padding(all = if (compact) 4.dp else 22.dp),
         contentAlignment = Alignment.Center
     ) {
         val isLandscape = maxWidth > maxHeight
@@ -386,18 +392,41 @@ fun WorldTimeAnalogFace(
 
         val zoneList: @Composable () -> Unit = {
             Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                val canInteract = onOpenCityPicker != null || onCycleCity != null
                 zoneEntries.forEachIndexed { idx, (city, timeText, meta) ->
                     val (offsetText, isDay) = meta
+                    val interaction = remember(city.code, idx) { MutableInteractionSource() }
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .widthIn(min = 196.dp)
+                            .lumePressScale(interaction, pressedScale = 0.96f, enabled = canInteract)
                             .heightIn(min = LumeTouch.CompactTarget)
                             .clip(RoundedCornerShape(LumeRadius.Chip))
                             .background(LumeColors.CardSurface)
                             .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Chip))
-                            .clickable(enabled = onCycleCity != null) { onCycleCity?.invoke(idx) }
+                            .combinedClickable(
+                                interactionSource = interaction,
+                                indication = null,
+                                enabled = canInteract,
+                                onLongClick = if (onOpenCityPicker != null && onCycleCity != null) {
+                                    {
+                                        haptic.performHapticFeedback(HapticFeedbackType.LongPress)
+                                        onCycleCity.invoke(idx)
+                                    }
+                                } else {
+                                    null
+                                },
+                                onClick = {
+                                    haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                                    if (onOpenCityPicker != null) {
+                                        onOpenCityPicker.invoke(idx)
+                                    } else {
+                                        onCycleCity?.invoke(idx)
+                                    }
+                                }
+                            )
                             .padding(horizontal = 14.dp, vertical = 8.dp)
                     ) {
                         Row(
@@ -435,9 +464,14 @@ fun WorldTimeAnalogFace(
                         )
                     }
                 }
-                if (onCycleCity != null) {
+                if (canInteract) {
+                    val hintText = when {
+                        onOpenCityPicker != null && onCycleCity != null -> "Tap to choose · Hold to cycle"
+                        onOpenCityPicker != null -> "Tap any city to choose"
+                        else -> "Tap any city to switch"
+                    }
                     Text(
-                        text = "Tap any city to switch",
+                        text = hintText,
                         color = LumeColors.TextMuted,
                         fontSize = 11.sp,
                         modifier = Modifier.padding(start = 6.dp, top = 2.dp)

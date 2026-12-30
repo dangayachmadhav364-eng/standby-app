@@ -28,6 +28,7 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.ui.theme.LumeColors
@@ -42,6 +43,7 @@ fun LargeDigitalFace(
     secondEpoch: Long,
     use24Hour: Boolean = true,
     nextAlarmLabel: String?,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val locale = LocalLocale.current.platformLocale
@@ -62,14 +64,34 @@ fun LargeDigitalFace(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .background(if (compact) Color.Transparent else Color.Black)
+            .padding(
+                horizontal = if (compact) 4.dp else 24.dp,
+                vertical = if (compact) 4.dp else 20.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
-        val widthFactor = if (formatted.amPm != null) 0.21f else 0.24f
-        val digitSp = min(maxWidth.value * widthFactor, maxHeight.value * 0.44f).coerceIn(52f, 172f)
-        val dateSp = (digitSp * 0.12f).coerceIn(13f, 20f)
-        val amPmSp = (digitSp * 0.16f).coerceIn(14f, 24f)
+        val widthFactor = when {
+            compact && formatted.amPm != null -> 0.19f
+            compact -> 0.22f
+            formatted.amPm != null -> 0.21f
+            else -> 0.24f
+        }
+        val digitSp = if (compact) {
+            min(maxWidth.value * widthFactor, maxHeight.value * 0.42f).coerceIn(28f, 88f)
+        } else {
+            min(maxWidth.value * widthFactor, maxHeight.value * 0.44f).coerceIn(52f, 172f)
+        }
+        val dateSp = if (compact) {
+            (digitSp * 0.14f).coerceIn(10f, 14f)
+        } else {
+            (digitSp * 0.12f).coerceIn(13f, 20f)
+        }
+        val amPmSp = if (compact) {
+            (digitSp * 0.17f).coerceIn(10f, 15f)
+        } else {
+            (digitSp * 0.16f).coerceIn(14f, 24f)
+        }
 
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
@@ -77,11 +99,11 @@ fun LargeDigitalFace(
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(10.dp)
+                horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 10.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .width(18.dp)
+                        .width(if (compact) 12.dp else 18.dp)
                         .height(1.5.dp)
                         .background(accentColor.copy(alpha = 0.6f))
                 )
@@ -90,18 +112,21 @@ fun LargeDigitalFace(
                     color = accentColor,
                     fontSize = dateSp.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = 2.6.sp,
-                    maxLines = 1
+                    letterSpacing = if (compact) 1.6.sp else 2.6.sp,
+                    maxLines = 1,
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis,
+                    modifier = Modifier.weight(1f, fill = false)
                 )
                 Box(
                     modifier = Modifier
-                        .width(18.dp)
+                        .width(if (compact) 12.dp else 18.dp)
                         .height(1.5.dp)
                         .background(accentColor.copy(alpha = 0.6f))
                 )
             }
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(if (compact) 4.dp else 6.dp))
 
             Row(verticalAlignment = Alignment.Bottom) {
                 Text(
@@ -109,10 +134,11 @@ fun LargeDigitalFace(
                     color = LumeColors.TextPrimary,
                     fontSize = digitSp.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-2).sp,
+                    letterSpacing = if (compact) (-1).sp else (-2).sp,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = ":",
@@ -132,54 +158,73 @@ fun LargeDigitalFace(
                     color = LumeColors.TextPrimary,
                     fontSize = digitSp.sp,
                     fontWeight = FontWeight.Bold,
-                    letterSpacing = (-2).sp,
+                    letterSpacing = if (compact) (-1).sp else (-2).sp,
                     style = TextStyle(fontFeatureSettings = "tnum"),
                     maxLines = 1,
-                    softWrap = false
+                    softWrap = false,
+                    overflow = TextOverflow.Ellipsis
                 )
                 if (formatted.amPm != null) {
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(if (compact) 6.dp else 10.dp))
                     Text(
                         text = formatted.amPm,
                         color = LumeColors.onAccentColor(accentColor),
                         fontSize = amPmSp.sp,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 1.sp,
+                        letterSpacing = if (compact) 0.6.sp else 1.sp,
                         maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
                         modifier = Modifier
                             .padding(bottom = (digitSp * 0.16f).dp)
-                            .clip(RoundedCornerShape(8.dp))
+                            .clip(RoundedCornerShape(if (compact) 6.dp else 8.dp))
                             .background(accentColor)
-                            .padding(horizontal = 8.dp, vertical = 3.dp)
+                            .padding(
+                                horizontal = if (compact) 6.dp else 8.dp,
+                                vertical = if (compact) 2.dp else 3.dp
+                            )
                     )
                 }
             }
 
             if (!nextAlarmLabel.isNullOrBlank()) {
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(if (compact) 6.dp else 10.dp))
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    horizontalArrangement = Arrangement.spacedBy(if (compact) 6.dp else 8.dp),
                     modifier = Modifier
                         .clip(RoundedCornerShape(LumeRadius.Pill))
-                        .background(LumeColors.CardSurface)
-                        .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Pill))
-                        .padding(horizontal = 14.dp, vertical = 6.dp)
+                        .background(if (compact) Color.Transparent else LumeColors.CardSurface)
+                        .border(
+                            width = 1.dp,
+                            color = if (compact) accentColor.copy(alpha = 0.35f) else LumeColors.CardBorder,
+                            shape = RoundedCornerShape(LumeRadius.Pill)
+                        )
+                        .padding(
+                            horizontal = if (compact) 10.dp else 14.dp,
+                            vertical = if (compact) 4.dp else 6.dp
+                        )
                 ) {
                     Box(
                         modifier = Modifier
-                            .size(6.dp)
+                            .size(if (compact) 5.dp else 6.dp)
                             .clip(CircleShape)
                             .background(accentColor)
                     )
                     Text(
                         text = "ALARM · $nextAlarmLabel",
                         color = LumeColors.TextSecondary,
-                        fontSize = (digitSp * 0.095f).coerceIn(11.5f, 14f).sp,
+                        fontSize = if (compact) {
+                            (digitSp * 0.12f).coerceIn(9.5f, 12f).sp
+                        } else {
+                            (digitSp * 0.095f).coerceIn(11.5f, 14f).sp
+                        },
                         fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 1.sp,
+                        letterSpacing = if (compact) 0.7.sp else 1.sp,
                         style = TextStyle(fontFeatureSettings = "tnum"),
-                        maxLines = 1
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }

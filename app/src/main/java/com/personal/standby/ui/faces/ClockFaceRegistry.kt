@@ -104,7 +104,10 @@ fun StandByClockFaceHost(
     homeLon: Double = 75.7873,
     homeCityLabel: String = "Local",
     onCycleWorldCity: ((Int) -> Unit)? = null,
+    onOpenCityPicker: ((Int) -> Unit)? = null,
     compact: Boolean = false,
+    sunriseEpochMs: Long? = null,
+    sunsetEpochMs: Long? = null,
     modifier: Modifier = Modifier
 ) {
     when (faceId) {
@@ -120,6 +123,7 @@ fun StandByClockFaceHost(
             accentColor = accentColor,
             beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.ROMAN -> RomanAnalogFace(
@@ -127,6 +131,7 @@ fun StandByClockFaceHost(
             beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.CHRONOGRAPH -> ChronographAnalogFace(
@@ -140,6 +145,7 @@ fun StandByClockFaceHost(
             accentColor = accentColor,
             beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.WORLD_TIME -> WorldTimeAnalogFace(
@@ -151,7 +157,8 @@ fun StandByClockFaceHost(
             compact = compact,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
-            modifier = modifier
+            modifier = modifier,
+            onOpenCityPicker = onOpenCityPicker
         )
         ClockFaceId.WORLD_MAP -> WorldMapClockFace(
             accentColor = accentColor,
@@ -163,19 +170,22 @@ fun StandByClockFaceHost(
             worldTimeCitiesCsv = worldTimeCitiesCsv,
             onCycleCity = onCycleWorldCity,
             compact = compact,
-            modifier = modifier
+            modifier = modifier,
+            onOpenCityPicker = onOpenCityPicker
         )
         ClockFaceId.LARGE_DIGITAL -> LargeDigitalFace(
             accentColor = accentColor,
             secondEpoch = secondEpoch,
             use24Hour = use24Hour,
             nextAlarmLabel = nextAlarmLabel,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.FLIP_CLOCK -> FlipClockFace(
             accentColor = accentColor,
             secondEpoch = secondEpoch,
             use24Hour = use24Hour,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.SOLAR_DIGITAL -> SolarDigitalFace(
@@ -183,6 +193,9 @@ fun StandByClockFaceHost(
             secondEpoch = secondEpoch,
             use24Hour = use24Hour,
             isOverheating = isOverheating,
+            sunriseEpochMs = sunriseEpochMs,
+            sunsetEpochMs = sunsetEpochMs,
+            compact = compact,
             modifier = modifier
         )
     }

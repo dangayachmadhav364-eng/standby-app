@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.TextUnit
 import androidx.compose.ui.unit.dp
@@ -42,6 +43,7 @@ fun FlipClockFace(
     accentColor: Color,
     secondEpoch: Long,
     use24Hour: Boolean = true,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val formatted = remember(secondEpoch, use24Hour) {
@@ -51,19 +53,50 @@ fun FlipClockFace(
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(horizontal = 24.dp, vertical = 20.dp),
+            .background(if (compact) Color.Transparent else Color.Black)
+            .padding(
+                horizontal = if (compact) 4.dp else 24.dp,
+                vertical = if (compact) 4.dp else 20.dp
+            ),
         contentAlignment = Alignment.Center
     ) {
         val isLandscape = maxWidth > maxHeight
         if (isLandscape) {
-            val gap = (maxWidth.value * 0.024f).coerceIn(10f, 20f).dp
-            val mainW = min(maxWidth.value * 0.30f, maxHeight.value * 0.62f).coerceIn(96f, 224f).dp
-            val mainH = min(maxHeight.value * 0.68f, mainW.value * 1.08f).coerceIn(104f, 236f).dp
-            val secW = (mainW.value * 0.62f).coerceIn(66f, 138f).dp
-            val secH = (mainH.value * 0.68f).coerceIn(74f, 154f).dp
-            val mainFont = min(mainW.value * 0.54f, mainH.value * 0.56f).coerceIn(44f, 120f).sp
-            val secFont = min(secW.value * 0.48f, secH.value * 0.44f).coerceIn(26f, 62f).sp
+            val gap = if (compact) {
+                (maxWidth.value * 0.022f).coerceIn(4f, 10f).dp
+            } else {
+                (maxWidth.value * 0.024f).coerceIn(10f, 20f).dp
+            }
+            val mainW = if (compact) {
+                min(maxWidth.value * 0.31f, maxHeight.value * 0.68f).coerceIn(42f, 120f).dp
+            } else {
+                min(maxWidth.value * 0.30f, maxHeight.value * 0.62f).coerceIn(96f, 224f).dp
+            }
+            val mainH = if (compact) {
+                min(maxHeight.value * 0.78f, mainW.value * 1.12f).coerceIn(48f, 132f).dp
+            } else {
+                min(maxHeight.value * 0.68f, mainW.value * 1.08f).coerceIn(104f, 236f).dp
+            }
+            val secW = if (compact) {
+                (mainW.value * 0.66f).coerceIn(30f, 78f).dp
+            } else {
+                (mainW.value * 0.62f).coerceIn(66f, 138f).dp
+            }
+            val secH = if (compact) {
+                (mainH.value * 0.68f).coerceIn(34f, 88f).dp
+            } else {
+                (mainH.value * 0.68f).coerceIn(74f, 154f).dp
+            }
+            val mainFont = if (compact) {
+                min(mainW.value * 0.52f, mainH.value * 0.52f).coerceIn(20f, 62f).sp
+            } else {
+                min(mainW.value * 0.54f, mainH.value * 0.56f).coerceIn(44f, 120f).sp
+            }
+            val secFont = if (compact) {
+                min(secW.value * 0.46f, secH.value * 0.42f).coerceIn(13f, 34f).sp
+            } else {
+                min(secW.value * 0.48f, secH.value * 0.44f).coerceIn(26f, 62f).sp
+            }
 
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -76,14 +109,16 @@ fun FlipClockFace(
                     fontSize = mainFont,
                     textColor = LumeColors.TextPrimary,
                     cornerBadge = formatted.amPm,
-                    badgeColor = accentColor
+                    badgeColor = accentColor,
+                    compact = compact
                 )
                 FlipTile(
                     value = formatted.minute,
                     width = mainW,
                     height = mainH,
                     fontSize = mainFont,
-                    textColor = LumeColors.TextPrimary
+                    textColor = LumeColors.TextPrimary,
+                    compact = compact
                 )
                 FlipTile(
                     value = formatted.second,
@@ -91,20 +126,50 @@ fun FlipClockFace(
                     height = secH,
                     fontSize = secFont,
                     textColor = accentColor,
-                    bottomCaption = "SEC"
+                    bottomCaption = "SEC",
+                    compact = compact
                 )
             }
         } else {
-            val mainW = min(maxWidth.value * 0.58f, maxHeight.value * 0.28f).coerceIn(100f, 194f).dp
-            val mainH = min(maxHeight.value * 0.27f, mainW.value * 1.06f).coerceIn(100f, 198f).dp
-            val secW = (mainW.value * 0.72f).coerceIn(80f, 142f).dp
-            val secH = (mainH.value * 0.52f).coerceIn(64f, 102f).dp
-            val mainFont = min(mainW.value * 0.52f, mainH.value * 0.54f).coerceIn(42f, 96f).sp
-            val secFont = min(secW.value * 0.38f, secH.value * 0.52f).coerceIn(26f, 48f).sp
+            val gap = if (compact) {
+                (maxHeight.value * 0.024f).coerceIn(4f, 10f).dp
+            } else {
+                14.dp
+            }
+            val mainW = if (compact) {
+                min(maxWidth.value * 0.70f, maxHeight.value * 0.36f).coerceIn(48f, 124f).dp
+            } else {
+                min(maxWidth.value * 0.58f, maxHeight.value * 0.28f).coerceIn(100f, 194f).dp
+            }
+            val mainH = if (compact) {
+                min(maxHeight.value * 0.30f, mainW.value * 1.04f).coerceIn(48f, 126f).dp
+            } else {
+                min(maxHeight.value * 0.27f, mainW.value * 1.06f).coerceIn(100f, 198f).dp
+            }
+            val secW = if (compact) {
+                (mainW.value * 0.72f).coerceIn(38f, 92f).dp
+            } else {
+                (mainW.value * 0.72f).coerceIn(80f, 142f).dp
+            }
+            val secH = if (compact) {
+                (mainH.value * 0.56f).coerceIn(30f, 68f).dp
+            } else {
+                (mainH.value * 0.52f).coerceIn(64f, 102f).dp
+            }
+            val mainFont = if (compact) {
+                min(mainW.value * 0.50f, mainH.value * 0.52f).coerceIn(22f, 62f).sp
+            } else {
+                min(mainW.value * 0.52f, mainH.value * 0.54f).coerceIn(42f, 96f).sp
+            }
+            val secFont = if (compact) {
+                min(secW.value * 0.38f, secH.value * 0.50f).coerceIn(13f, 30f).sp
+            } else {
+                min(secW.value * 0.38f, secH.value * 0.52f).coerceIn(26f, 48f).sp
+            }
 
             Column(
                 horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(14.dp)
+                verticalArrangement = Arrangement.spacedBy(gap)
             ) {
                 FlipTile(
                     value = formatted.hourTwoDigit,
@@ -113,14 +178,16 @@ fun FlipClockFace(
                     fontSize = mainFont,
                     textColor = LumeColors.TextPrimary,
                     cornerBadge = formatted.amPm,
-                    badgeColor = accentColor
+                    badgeColor = accentColor,
+                    compact = compact
                 )
                 FlipTile(
                     value = formatted.minute,
                     width = mainW,
                     height = mainH,
                     fontSize = mainFont,
-                    textColor = LumeColors.TextPrimary
+                    textColor = LumeColors.TextPrimary,
+                    compact = compact
                 )
                 FlipTile(
                     value = formatted.second,
@@ -128,7 +195,8 @@ fun FlipClockFace(
                     height = secH,
                     fontSize = secFont,
                     textColor = accentColor,
-                    bottomCaption = "SEC"
+                    bottomCaption = "SEC",
+                    compact = compact
                 )
             }
         }
@@ -144,9 +212,10 @@ private fun FlipTile(
     textColor: Color,
     cornerBadge: String? = null,
     badgeColor: Color = LumeColors.TextPrimary,
-    bottomCaption: String? = null
+    bottomCaption: String? = null,
+    compact: Boolean = false
 ) {
-    val tileShape = RoundedCornerShape(18.dp)
+    val tileShape = RoundedCornerShape(if (compact) 12.dp else 18.dp)
     Box(
         modifier = Modifier
             .width(width)
@@ -196,7 +265,8 @@ private fun FlipTile(
                 letterSpacing = (-1).sp,
                 style = TextStyle(fontFeatureSettings = "tnum"),
                 maxLines = 1,
-                softWrap = false
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis
             )
         }
 
@@ -215,7 +285,7 @@ private fun FlipTile(
             Box(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(2.5.dp)
+                    .height(if (compact) 1.5.dp else 2.5.dp)
                     .background(Color.Black)
             )
             Box(
@@ -230,15 +300,15 @@ private fun FlipTile(
         Box(
             modifier = Modifier
                 .align(Alignment.CenterStart)
-                .width(5.dp)
-                .height(16.dp)
+                .width(if (compact) 3.dp else 5.dp)
+                .height(if (compact) 10.dp else 16.dp)
                 .background(Color(0xFF2B2E3A), RoundedCornerShape(topEnd = 3.dp, bottomEnd = 3.dp))
         )
         Box(
             modifier = Modifier
                 .align(Alignment.CenterEnd)
-                .width(5.dp)
-                .height(16.dp)
+                .width(if (compact) 3.dp else 5.dp)
+                .height(if (compact) 10.dp else 16.dp)
                 .background(Color(0xFF2B2E3A), RoundedCornerShape(topStart = 3.dp, bottomStart = 3.dp))
         )
 
@@ -246,15 +316,28 @@ private fun FlipTile(
             Text(
                 text = cornerBadge,
                 color = LumeColors.onAccentColor(badgeColor),
-                fontSize = (fontSize.value * 0.14f).coerceIn(10f, 14f).sp,
+                fontSize = if (compact) {
+                    (fontSize.value * 0.16f).coerceIn(7.5f, 10.5f).sp
+                } else {
+                    (fontSize.value * 0.14f).coerceIn(10f, 14f).sp
+                },
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.9.sp,
+                letterSpacing = if (compact) 0.5.sp else 0.9.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.TopStart)
-                    .padding(start = 10.dp, top = 9.dp)
-                    .clip(RoundedCornerShape(6.dp))
+                    .padding(
+                        start = if (compact) 5.dp else 10.dp,
+                        top = if (compact) 4.dp else 9.dp
+                    )
+                    .clip(RoundedCornerShape(if (compact) 4.dp else 6.dp))
                     .background(badgeColor)
-                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                    .padding(
+                        horizontal = if (compact) 4.dp else 6.dp,
+                        vertical = if (compact) 1.dp else 2.dp
+                    )
             )
         }
 
@@ -262,12 +345,15 @@ private fun FlipTile(
             Text(
                 text = bottomCaption,
                 color = LumeColors.TextMuted,
-                fontSize = 10.sp,
+                fontSize = if (compact) 7.5.sp else 10.sp,
                 fontWeight = FontWeight.SemiBold,
-                letterSpacing = 1.6.sp,
+                letterSpacing = if (compact) 1.sp else 1.6.sp,
+                maxLines = 1,
+                softWrap = false,
+                overflow = TextOverflow.Ellipsis,
                 modifier = Modifier
                     .align(Alignment.BottomCenter)
-                    .padding(bottom = 6.dp)
+                    .padding(bottom = if (compact) 3.dp else 6.dp)
             )
         }
 

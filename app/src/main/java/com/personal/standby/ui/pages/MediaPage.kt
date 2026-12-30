@@ -39,6 +39,7 @@ import androidx.compose.material3.SliderDefaults
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableLongStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -62,6 +63,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
+import com.personal.standby.media.SleepSoundEngine
+import com.personal.standby.media.SleepSoundType
 import com.personal.standby.media.SleepTimerManager
 import com.personal.standby.ui.components.LumeEmptyStateCard
 import com.personal.standby.ui.components.LumeGlassSurface
@@ -95,6 +98,7 @@ fun MediaPage(
     val haptic = LocalHapticFeedback.current
     val onAccent = LumeColors.onAccentColor(accentColor)
     val reducedGlass = nightModeActive || isOverheating
+    val activeSleepSound by SleepSoundEngine.activeSound.collectAsState()
     var livePosMs by remember { mutableLongStateOf(nowPlaying.positionMs) }
     var isSeeking by remember { mutableStateOf(false) }
     var sleepRemainingMs by remember { mutableLongStateOf(SleepTimerManager.remainingMillis()) }
@@ -168,7 +172,7 @@ fun MediaPage(
             )
             .padding(
                 start = LumeSpace.Xxl + LumeSpace.Xs,
-                top = LumeSpace.Xl,
+                top = LumeSpace.Md,
                 end = LumeSpace.Xxl + LumeSpace.Xs,
                 bottom = 56.dp
             ),
@@ -176,7 +180,7 @@ fun MediaPage(
     ) {
         if (!nowPlaying.hasPermission) {
             Column(
-                modifier = Modifier.widthIn(max = 440.dp),
+                modifier = Modifier.widthIn(max = 460.dp),
                 horizontalAlignment = Alignment.CenterHorizontally,
                 verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
             ) {
@@ -190,39 +194,56 @@ fun MediaPage(
                     subtitle = "Grant Notification Access in Lume Settings. If denied on Android 13–15+, open App info → ⋮ → Allow restricted settings first.",
                     accentColor = LumeColors.SetupAmber
                 )
+                SleepSoundsRow(
+                    activeSound = activeSleepSound,
+                    accentColor = accentColor,
+                    reducedGlass = reducedGlass,
+                    onSelect = { SleepSoundEngine.play(it) }
+                )
             }
             return@BoxWithConstraints
         }
 
         if (!nowPlaying.hasActiveSession) {
             Column(
-                modifier = Modifier
-                    .widthIn(max = 420.dp)
-                    .clickable {
+                modifier = Modifier.widthIn(max = 460.dp),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
+            ) {
+                Column(
+                    modifier = Modifier.clickable {
                         haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
                         mediaBridge.refreshSessions()
                     },
-                horizontalAlignment = Alignment.CenterHorizontally,
-                verticalArrangement = Arrangement.spacedBy(LumeSpace.Lg)
-            ) {
-                LumeGlassSurface(
-                    modifier = Modifier.size(76.dp),
-                    shape = CircleShape,
-                    accentColor = accentColor,
-                    reducedTransparency = reducedGlass
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.spacedBy(LumeSpace.Md)
                 ) {
-                    MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(38.dp))
+                    LumeGlassSurface(
+                        modifier = Modifier.size(68.dp),
+                        shape = CircleShape,
+                        accentColor = accentColor,
+                        reducedTransparency = reducedGlass
+                    ) {
+                        MusicPlaceholderIcon(color = accentColor, modifier = Modifier.size(34.dp))
+                    }
+                    LumeEmptyStateCard(
+                        title = "NOTHING PLAYING",
+                        subtitle = "Start Spotify, Apple Music, or any player · tap here to refresh.",
+                        accentColor = accentColor
+                    )
                 }
-                LumeEmptyStateCard(
-                    title = "NOTHING PLAYING",
-                    subtitle = "Start Spotify, Apple Music, or any player · tap here to refresh.",
-                    accentColor = accentColor
+                SleepSoundsRow(
+                    activeSound = activeSleepSound,
+                    accentColor = accentColor,
+                    reducedGlass = reducedGlass,
+                    onSelect = { SleepSoundEngine.play(it) }
                 )
             }
             return@BoxWithConstraints
         }
 
         val isLandscape = maxWidth > maxHeight
+        val isCompactLandscape = isLandscape && maxHeight < 360.dp
         val artSize = if (isLandscape) (maxHeight.value * 0.62f).coerceIn(132f, 204f).dp else 184.dp
         val artworkScale = animateFloatAsState(
             targetValue = if (nowPlaying.isPlaying || isOverheating) 1.0f else 0.92f,
@@ -274,7 +295,7 @@ fun MediaPage(
         val controlsBlock: @Composable () -> Unit = {
             Column(
                 modifier = Modifier.fillMaxWidth(),
-                verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                verticalArrangement = Arrangement.spacedBy(if (isCompactLandscape) LumeSpace.Xs else LumeSpace.Sm)
             ) {
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -359,7 +380,7 @@ fun MediaPage(
                         Text(
                             text = title,
                             color = LumeColors.TextPrimary,
-                            fontSize = 26.sp,
+                            fontSize = if (isCompactLandscape) 22.sp else 26.sp,
                             fontWeight = FontWeight.Bold,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -367,7 +388,7 @@ fun MediaPage(
                         Text(
                             text = artist.ifBlank { "\u00A0" },
                             color = accentColor,
-                            fontSize = 16.sp,
+                            fontSize = if (isCompactLandscape) 14.sp else 16.sp,
                             fontWeight = FontWeight.Medium,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -453,7 +474,7 @@ fun MediaPage(
                     Box(
                         modifier = Modifier
                             .lumePressScale(playInteraction, pressedScale = 0.90f)
-                            .size(64.dp)
+                            .size(if (isCompactLandscape) 56.dp else 64.dp)
                             .clip(CircleShape)
                             .background(accentColor)
                             .border(1.dp, playRimBrush, CircleShape)
@@ -498,6 +519,14 @@ fun MediaPage(
                         SkipNextIcon(color = LumeColors.TextPrimary, modifier = Modifier.size(24.dp))
                     }
                 }
+
+                SleepSoundsRow(
+                    activeSound = activeSleepSound,
+                    accentColor = accentColor,
+                    reducedGlass = reducedGlass,
+                    onSelect = { SleepSoundEngine.play(it) },
+                    modifier = Modifier.padding(top = LumeSpace.Xs)
+                )
             }
         }
 
@@ -519,6 +548,97 @@ fun MediaPage(
                 artBlock()
                 Spacer(modifier = Modifier.height(LumeSpace.Xl))
                 controlsBlock()
+            }
+        }
+    }
+}
+
+private val SLEEP_SOUND_PILLS = listOf(
+    SleepSoundType.OFF to "Off",
+    SleepSoundType.BROWN_NOISE to "Brown",
+    SleepSoundType.PINK_NOISE to "Pink",
+    SleepSoundType.SOFT_RAIN to "Rain"
+)
+
+@Composable
+private fun SleepSoundsRow(
+    activeSound: SleepSoundType,
+    accentColor: Color,
+    reducedGlass: Boolean,
+    onSelect: (SleepSoundType) -> Unit,
+    modifier: Modifier = Modifier
+) {
+    val haptic = LocalHapticFeedback.current
+    val onAccent = LumeColors.onAccentColor(accentColor)
+    val pillShape = RoundedCornerShape(LumeRadius.Pill)
+
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm),
+        verticalAlignment = Alignment.CenterVertically
+    ) {
+        Text(
+            text = "SOUND",
+            color = LumeColors.TextMuted,
+            fontSize = 10.5.sp,
+            letterSpacing = 1.2.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1,
+            softWrap = false
+        )
+        SLEEP_SOUND_PILLS.forEach { (soundType, label) ->
+            val selected = soundType == activeSound
+            val interaction = remember(soundType.name) { MutableInteractionSource() }
+            val onClick = {
+                haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+                onSelect(soundType)
+            }
+            if (selected) {
+                Box(
+                    modifier = Modifier
+                        .weight(1f)
+                        .lumePressScale(interaction, pressedScale = 0.92f)
+                        .heightIn(min = LumeTouch.CompactTarget)
+                        .clip(pillShape)
+                        .background(accentColor)
+                        .border(1.dp, accentColor, pillShape)
+                        .clickable(interactionSource = interaction, indication = null, onClick = onClick)
+                        .padding(horizontal = LumeSpace.Sm, vertical = LumeSpace.Xs),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Text(
+                        text = label,
+                        color = onAccent,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Bold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            } else {
+                LumeGlassSurface(
+                    modifier = Modifier
+                        .weight(1f)
+                        .lumePressScale(interaction, pressedScale = 0.92f)
+                        .heightIn(min = LumeTouch.CompactTarget)
+                        .clip(pillShape)
+                        .clickable(interactionSource = interaction, indication = null, onClick = onClick),
+                    shape = pillShape,
+                    accentColor = accentColor,
+                    reducedTransparency = reducedGlass
+                ) {
+                    Text(
+                        text = label,
+                        color = LumeColors.TextSecondary,
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.padding(horizontal = LumeSpace.Sm, vertical = LumeSpace.Xs)
+                    )
+                }
             }
         }
     }
