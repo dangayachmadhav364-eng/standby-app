@@ -255,14 +255,9 @@ private fun WidgetSlot(
 ) {
     val haptic = LocalHapticFeedback.current
     val locale = LocalLocale.current.platformLocale
-    val cardShape = RoundedCornerShape(LumeRadius.Card)
-
     Box(
         modifier = modifier
-            .clip(cardShape)
-            .background(LumeColors.CardSurface)
-            .border(1.dp, LumeColors.CardBorder, cardShape)
-            .padding(LumeSpace.Lg)
+            .padding(all = LumeSpace.Lg)
     ) {
         when (type) {
             WidgetType.CLOCK -> {
@@ -321,6 +316,7 @@ private fun WidgetSlot(
                                 "No upcoming events in the next 3 days"
                             },
                             accentColor = LumeColors.TextSecondary,
+                            framed = false,
                             modifier = Modifier.padding(vertical = LumeSpace.Xs)
                         )
                     } else {
@@ -434,7 +430,8 @@ private fun WidgetSlot(
                         LumeEmptyStateCard(
                             title = "FETCHING FORECAST",
                             subtitle = "Loading Open-Meteo conditions...",
-                            accentColor = LumeColors.TextSecondary
+                            accentColor = LumeColors.TextSecondary,
+                            framed = false
                         )
                         Spacer(modifier = Modifier.height(1.dp))
                     }

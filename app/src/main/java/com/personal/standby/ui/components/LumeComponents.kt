@@ -268,16 +268,25 @@ fun LumeEmptyStateCard(
     title: String,
     subtitle: String,
     accentColor: Color,
-    modifier: Modifier = Modifier
+    modifier: Modifier = Modifier,
+    framed: Boolean = true
 ) {
-    Column(
-        modifier = modifier
+    val containerModifier = if (framed) {
+        modifier
             .fillMaxWidth()
             .heightIn(min = 120.dp)
             .clip(RoundedCornerShape(LumeRadius.Card))
             .background(LumeColors.CardSurface)
             .border(1.dp, LumeColors.CardBorder, RoundedCornerShape(LumeRadius.Card))
-            .padding(LumeSpace.Xxl),
+            .padding(LumeSpace.Xxl)
+    } else {
+        modifier
+            .fillMaxWidth()
+            .heightIn(min = 96.dp)
+            .padding(horizontal = LumeSpace.Sm, vertical = LumeSpace.Md)
+    }
+    Column(
+        modifier = containerModifier,
         horizontalAlignment = Alignment.CenterHorizontally,
         verticalArrangement = Arrangement.Center
     ) {

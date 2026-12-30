@@ -113,6 +113,7 @@ fun StandByClockFaceHost(
             beatMode = beatMode,
             timeMillisProvider = timeMillisProvider,
             minuteEpoch = minuteEpoch,
+            compact = compact,
             modifier = modifier
         )
         ClockFaceId.MINIMAL -> MinimalAnalogFace(

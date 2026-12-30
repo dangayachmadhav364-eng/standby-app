@@ -30,6 +30,7 @@ import androidx.compose.ui.graphics.drawscope.Stroke
 import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -48,6 +49,7 @@ fun ClassicAnalogFace(
     beatMode: BeatMode = BeatMode.CONTINUOUS,
     timeMillisProvider: () -> Long,
     minuteEpoch: Long,
+    compact: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val locale = LocalLocale.current.platformLocale
@@ -57,15 +59,25 @@ fun ClassicAnalogFace(
     val dayLabel = remember(dateObj, locale) { dayFormat.format(dateObj).uppercase(locale) }
     val dateLabel = remember(dateObj, locale) { dateFormat.format(dateObj) }
 
+    val dayFontSize = if (compact) 11.sp else 15.sp
+    val dayLetterSpacing = if (compact) 1.4.sp else 2.4.sp
+    val dateFontSize = if (compact) 24.sp else 36.sp
+
     BoxWithConstraints(
         modifier = modifier
             .fillMaxSize()
-            .background(Color.Black)
-            .padding(24.dp),
+            .background(if (compact) Color.Transparent else Color.Black)
+            .padding(all = if (compact) 4.dp else 24.dp),
         contentAlignment = Alignment.Center
     ) {
         val isLandscape = maxWidth > maxHeight
-        val dialSize: Dp = if (isLandscape) {
+        val dialSize: Dp = if (compact) {
+            if (isLandscape) {
+                min(maxHeight.value * 0.84f, maxWidth.value * 0.46f).dp
+            } else {
+                min(maxWidth.value * 0.80f, maxHeight.value * 0.56f).dp
+            }
+        } else if (isLandscape) {
             min(maxHeight.value * 0.88f, maxWidth.value * 0.50f).dp
         } else {
             min(maxWidth.value * 0.84f, maxHeight.value * 0.54f).dp
@@ -77,29 +89,35 @@ fun ClassicAnalogFace(
                 horizontalArrangement = Arrangement.Center
             ) {
                 ClassicDialCanvas(accentColor, beatMode, timeMillisProvider, Modifier.size(dialSize))
-                Spacer(modifier = Modifier.width(44.dp))
+                Spacer(modifier = Modifier.width(if (compact) 14.dp else 44.dp))
                 Column(horizontalAlignment = Alignment.Start) {
                     Text(
                         text = dayLabel,
                         color = accentColor,
-                        fontSize = 15.sp,
+                        fontSize = dayFontSize,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.4.sp
+                        letterSpacing = dayLetterSpacing,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
-                            .width(28.dp)
+                            .width(if (compact) 22.dp else 28.dp)
                             .height(1.5.dp)
                             .background(accentColor.copy(alpha = 0.55f))
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(if (compact) 6.dp else 8.dp))
                     Text(
                         text = dateLabel,
                         color = LumeColors.TextPrimary,
-                        fontSize = 36.sp,
+                        fontSize = dateFontSize,
                         fontWeight = FontWeight.Light,
-                        letterSpacing = (-0.5).sp
+                        letterSpacing = (-0.5).sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
@@ -109,29 +127,35 @@ fun ClassicAnalogFace(
                 verticalArrangement = Arrangement.Center
             ) {
                 ClassicDialCanvas(accentColor, beatMode, timeMillisProvider, Modifier.size(dialSize))
-                Spacer(modifier = Modifier.height(28.dp))
+                Spacer(modifier = Modifier.height(if (compact) 12.dp else 28.dp))
                 Column(horizontalAlignment = Alignment.CenterHorizontally) {
                     Text(
                         text = dayLabel,
                         color = accentColor,
-                        fontSize = 15.sp,
+                        fontSize = dayFontSize,
                         fontWeight = FontWeight.Bold,
-                        letterSpacing = 2.4.sp
+                        letterSpacing = dayLetterSpacing,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(6.dp))
                     Box(
                         modifier = Modifier
-                            .width(28.dp)
+                            .width(if (compact) 22.dp else 28.dp)
                             .height(1.5.dp)
                             .background(accentColor.copy(alpha = 0.55f))
                     )
-                    Spacer(modifier = Modifier.height(8.dp))
+                    Spacer(modifier = Modifier.height(if (compact) 6.dp else 8.dp))
                     Text(
                         text = dateLabel,
                         color = LumeColors.TextPrimary,
-                        fontSize = 36.sp,
+                        fontSize = dateFontSize,
                         fontWeight = FontWeight.Light,
-                        letterSpacing = (-0.5).sp
+                        letterSpacing = (-0.5).sp,
+                        maxLines = 1,
+                        softWrap = false,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
