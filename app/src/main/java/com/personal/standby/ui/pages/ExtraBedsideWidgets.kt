@@ -103,10 +103,11 @@ fun BatteryDialWidget(
     telemetry: BatteryTelemetry,
     accentColor: Color,
     onOpenChargingPanel: () -> Unit,
+    initialMetric: BatteryDialMetric = BatteryDialMetric.PERCENT,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    var metric by remember { mutableStateOf(BatteryDialMetric.PERCENT) }
+    var metric by remember(initialMetric) { mutableStateOf(initialMetric) }
     val footerInteraction = remember { MutableInteractionSource() }
 
     Column(
@@ -210,10 +211,11 @@ fun WeatherDialWidget(
     weather: WeatherSnapshot?,
     useFahrenheit: Boolean,
     accentColor: Color,
+    initialMetric: WeatherDialMetric = WeatherDialMetric.TEMP,
     modifier: Modifier = Modifier
 ) {
     val locale = LocalLocale.current.platformLocale
-    var metric by remember { mutableStateOf(WeatherDialMetric.TEMP) }
+    var metric by remember(initialMetric) { mutableStateOf(initialMetric) }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -388,7 +390,7 @@ fun WorldClocksWidget(
                         com.personal.standby.ui.faces.TimeFormatHelper.formatShortTime(sampledNowMs, use24Hour, tz)
                     }
                     val offsetText = remember(sampledNowMs, tz) {
-                        WorldTimeCatalog.formatUtcOffset(city.timeZoneId, sampledNowMs)
+                        WorldTimeCatalog.formatUtcOffset(tz, sampledNowMs)
                     }
                     val rowInteraction = remember(idx) { MutableInteractionSource() }
                     Row(
