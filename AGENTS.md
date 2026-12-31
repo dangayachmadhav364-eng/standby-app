@@ -2,7 +2,7 @@
 
 Convention-first guide for humans and AI coding agents working on **Lume**, an OLED-safe Android bedside StandBy clock built with Jetpack Compose + Material 3.
 
-> **Current repo state:** `app/build.gradle.kts` is at `versionCode = 20`, `versionName = "3.3.0"` (Phase 12 implemented and ready for CI verification). Phases 7–12 are implemented in the repository (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumeMotion.kt`, `WorldMapClockFace.kt`, `WorldMapMath.kt`, `LiveActivityPill.kt`, `NotificationBannerOverlay.kt`, `NotificationAlertBus.kt`, `MotionWakeMonitor.kt`, hardware monochrome red `RenderEffect` Night Mode, borderless single-layer `#000000` `WidgetsPage`, compact mode across all 10 faces, `SmartStackPolicy.kt`, auto-fading idle chrome, `SunriseRampPolicy.kt`, offline `SleepSoundEngine.kt`, `WorldCityPickerSheet.kt`, real Open-Meteo sunrise/sunset/rain/UV weather, and `docs/index.html`) — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
+> **Current repo state:** `app/build.gradle.kts` is at `versionCode = 23`, `versionName = "3.4.0"` (Phase 14 Interactive Widget Dials implemented and pending CI verification). Phases 7–14 are implemented in the repository (`LumeGlass.kt`, `LumeThemes.kt`, `SettingsBackupCodec.kt`, `ApkUpdateInstaller.kt`, `update_file_paths.xml`, `LumeMotion.kt`, `WorldMapClockFace.kt`, `WorldMapMath.kt`, `LiveActivityPill.kt`, `NotificationBannerOverlay.kt`, `NotificationAlertBus.kt`, `MotionWakeMonitor.kt`, hardware monochrome red `RenderEffect` Night Mode, borderless single-layer `#000000` `WidgetsPage` with 11 interactive bedside widgets, compact mode across all 10 faces, `SmartStackPolicy.kt`, auto-fading idle chrome, `SunriseRampPolicy.kt`, offline `SleepSoundEngine.kt`, `WorldCityPickerSheet.kt`, real Open-Meteo sunrise/sunset/rain/UV weather, `WidgetDialMath.kt`, `WidgetDials.kt`, `ExtraBedsideWidgets.kt`, 4 home-screen widgets via `WidgetBitmapMemory.kt`, `AnalogDialWidgetProvider.kt`, `BatteryGaugeWidgetProvider.kt`, `QuickDockWidgetProvider.kt`, and `docs/index.html`) — see [`docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md`](docs/plans/2026-12-27-phase-7-glass-backup-themes-landing-plan.md). Bixby support has been removed.
 
 ---
 
@@ -95,7 +95,9 @@ app/src/main/java/com/personal/standby/
 │   │   ├── AlarmsTimersOverlay.kt       # Alarm/timer sheet overlay
 │   │   ├── ChargingPanelOverlay.kt      # Charging power telemetry & area-gradient curve
 │   │   ├── StopwatchCard.kt             # Bedside stopwatch widget card
-│   │   └── StopwatchStateHolder.kt      # Persistent stopwatch state & lap deltas
+│   │   ├── StopwatchStateHolder.kt      # Persistent stopwatch state & lap deltas
+│   │   ├── WidgetDialMath.kt            # Pure JVM dial geometry, moon phase, sun arc & breathing phase math (Phase 14)
+│   │   └── WidgetDials.kt               # 7 borderless OLED tactile dial composables (Phase 14)
 │   ├── faces/                           # 10 clock faces + registry, math & timing
 │   │   ├── ClockFaceRegistry.kt         # StandByClockFaceHost + rememberAdaptiveFrameTimeState
 │   │   ├── ClockTickPolicy.kt           # Adaptive tick-rate logic (VSync / 125ms / 1s)
@@ -114,7 +116,8 @@ app/src/main/java/com/personal/standby/
 │   │   ├── FlipClockFace.kt             # 9. Flip Clock
 │   │   └── SolarDigitalFace.kt          # 10. Solar Digital
 │   └── pages/                           # 3 bedside pages (Pages 1–3)
-│       ├── WidgetsPage.kt               # Page 1: Borderless single-layer #000000 OLED dual widget stacks (Clock/Calendar/Weather/Battery/Stopwatch/Media)
+│       ├── WidgetsPage.kt               # Page 1: Borderless single-layer #000000 OLED dual widget stacks (11 widgets)
+│       ├── ExtraBedsideWidgets.kt       # 7 interactive dial widgets (Battery, Weather, World Clocks, Timer, Sun & Moon, Sleep Sounds, Focus & Breath)
 │       ├── SmartStackPolicy.kt          # Pure JVM Smart Stack recommendation & manual-swipe cooldown policy (Phase 12)
 │       ├── MediaPage.kt                 # Page 2: Now Playing + sleep timer + album glow
 │       ├── PhotosPage.kt                # Page 3: Local SAF photo frame slideshow
@@ -128,8 +131,12 @@ app/src/main/java/com/personal/standby/
 │   └── LumeLaunchRouter.kt              # Unified launch/auto-resume/BAL opt-in router
 ├── tile/
 │   └── LumeTileService.kt               # One UI / Android Quick Settings tile
-├── widget/
-│   └── LiveClockWidgetProvider.kt       # Home screen live clock widget provider
+├── widget/                              # 4 home-screen AppWidgetProviders + bitmap budget helper
+│   ├── AnalogDialWidgetProvider.kt      # 2×2 analog dial widget (5 horological styles, RGB_565)
+│   ├── BatteryGaugeWidgetProvider.kt    # 2×2 radial battery thermal gauge widget (RGB_565)
+│   ├── LiveClockWidgetProvider.kt       # Home screen live clock widget provider
+│   ├── QuickDockWidgetProvider.kt       # 4×1 OLED dock (TextClock, alarm, Launch/Sound/Quiet)
+│   └── WidgetBitmapMemory.kt            # Pure JVM bitmap budget math & OOM-safe RGB_565 creator
 ├── charging/
 │   ├── ChargingJobService.kt            # Scheduled charging trigger job
 │   ├── ChargingPromptNotifier.kt        # Plug-in prompt & lock-screen full-screen intent notifier
@@ -171,7 +178,7 @@ app/src/main/java/com/personal/standby/
 ```
 
 ### Tests, CI & Config
-- **Unit tests (75 `@Test` cases across 16 files; 77 Kotlin source files in `app/src/main/java`):**
+- **Unit tests (94 `@Test` cases across 19 files; 85 Kotlin source files in `app/src/main/java`):**
   - `app/src/test/java/com/personal/standby/LumeCoreUnitTest.kt` (3)
   - `app/src/test/java/com/personal/standby/LumePhase3BUnitTest.kt` (4)
   - `app/src/test/java/com/personal/standby/LumePhase3CUnitTest.kt` (4)
@@ -184,9 +191,12 @@ app/src/main/java/com/personal/standby/
   - `app/src/test/java/com/personal/standby/LumePhase9MediaUnitTest.kt` (6)
   - `app/src/test/java/com/personal/standby/LumePhase10MotionUnitTest.kt` (4)
   - `app/src/test/java/com/personal/standby/LumePhase11StandByUnitTest.kt` (5)
-  - `app/src/test/java/com/personal/standby/LumePhase12AudioSunriseUnitTest.kt` (6) *(pending CI verification)*
-  - `app/src/test/java/com/personal/standby/LumePhase12SmartStackUnitTest.kt` (9) *(pending CI verification)*
-  - `app/src/test/java/com/personal/standby/LumePhase12WeatherCityUnitTest.kt` (6) *(pending CI verification)*
+  - `app/src/test/java/com/personal/standby/LumePhase12AudioSunriseUnitTest.kt` (6)
+  - `app/src/test/java/com/personal/standby/LumePhase12SmartStackUnitTest.kt` (9)
+  - `app/src/test/java/com/personal/standby/LumePhase12WeatherCityUnitTest.kt` (6)
+  - `app/src/test/java/com/personal/standby/LumePhase13SessionLogUnitTest.kt` (4)
+  - `app/src/test/java/com/personal/standby/LumePhase14HomeWidgetUnitTest.kt` (6) *(pending CI verification)*
+  - `app/src/test/java/com/personal/standby/LumePhase14WidgetDialMathUnitTest.kt` (9) *(pending CI verification)*
   - `app/src/test/java/com/personal/standby/LumeSecurityUnitTest.kt` (6)
 - **CI & scripts:**
   - [`.github/workflows/build.yml`](.github/workflows/build.yml) — `build`, `remote-emulator-test`, `publish-release`
@@ -199,12 +209,10 @@ app/src/main/java/com/personal/standby/
   - [`app/src/main/res/xml/update_file_paths.xml`](app/src/main/res/xml/update_file_paths.xml)
   - [`app/proguard-rules.pro`](app/proguard-rules.pro)
 
-### Upcoming Phase 12 (`v3.3.0` — In Progress)
-- Compact mode across all 10 clock faces
-- Smart Stack auto-rotate, auto-fading idle chrome & ambient album glow in `WidgetsPage`
-- Sunrise Wake-Up Ramp & offline Sleep Sounds (Brown / Pink / Rain)
-- Interactive World City Picker sheet (`WorldTimeAnalogFace` / `WorldMapClockFace`)
-- Real Open-Meteo sunrise, sunset, precipitation probability & UV index telemetry in `WeatherRepository`
+### Phase 14 (`v3.4.0` — Pending CI Verification)
+- 11 borderless `#000000` bedside widgets (`WidgetType` preserves original 6 names & ordinals, appends `WORLD_CLOCKS`, `TIMER_DIAL`, `SUN_MOON`, `NIGHT_SOUND`, `FOCUS_BREATH`)
+- 7 pure-Compose OLED tactile dial components (`WidgetDials.kt`) + pure JVM math (`WidgetDialMath.kt`)
+- 4 home-screen `AppWidgetProvider` widgets (`LiveClockWidgetProvider`, `AnalogDialWidgetProvider`, `BatteryGaugeWidgetProvider`, `QuickDockWidgetProvider`) backed by `WidgetBitmapMemory.kt` budget-capped `RGB_565` bitmaps
 
 ---
 

@@ -1,0 +1,61 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_analog_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_oled_bg"
+    android:padding="8dp">
+
+    <ImageView
+        android:id="@+id/widget_analog_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
+
+    <TextClock
+        android:id="@+id/widget_analog_time_hint"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="bottom|start"
+        android:layout_marginStart="4dp"
+        android:layout_marginBottom="2dp"
+        android:fontFamily="sans-serif-medium"
+        android:fontFeatureSettings="tnum"
+        android:format12Hour="h:mm"
+        android:format24Hour="HH:mm"
+        android:includeFontPadding="false"
+        android:letterSpacing="0.02"
+        android:maxLines="1"
+        android:textColor="#FFA6A6B4"
+        android:textSize="10sp" />
+
+    <LinearLayout
+        android:id="@+id/widget_analog_cycle_btn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:background="@drawable/widget_pill_btn_bg"
+        android:contentDescription="Cycle dial style"
+        android:gravity="center"
+        android:minWidth="48dp"
+        android:minHeight="28dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="4dp">
+
+        <TextView
+            android:id="@+id/widget_analog_style_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:ellipsize="end"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.04"
+            android:maxLines="1"
+            android:text="Classic"
+            android:textAllCaps="true"
+            android:textColor="#FFFF5500"
+            android:textSize="9sp" />
+    </LinearLayout>
+</FrameLayout>

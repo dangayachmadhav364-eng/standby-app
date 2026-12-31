@@ -1,0 +1,60 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    android:id="@+id/widget_battery_root"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@drawable/widget_oled_bg"
+    android:padding="8dp">
+
+    <ImageView
+        android:id="@+id/widget_battery_image"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        android:importantForAccessibility="no"
+        android:scaleType="fitCenter" />
+
+    <TextView
+        android:id="@+id/widget_battery_status_label"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|start"
+        android:layout_marginStart="4dp"
+        android:layout_marginTop="4dp"
+        android:ellipsize="end"
+        android:fontFamily="sans-serif-medium"
+        android:includeFontPadding="false"
+        android:letterSpacing="0.06"
+        android:maxLines="1"
+        android:text="BATTERY"
+        android:textAllCaps="true"
+        android:textColor="#FFA6A6B4"
+        android:textSize="9sp" />
+
+    <LinearLayout
+        android:id="@+id/widget_battery_refresh_btn"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="top|end"
+        android:background="@drawable/widget_pill_btn_bg"
+        android:contentDescription="Refresh battery gauge"
+        android:gravity="center"
+        android:minWidth="44dp"
+        android:minHeight="28dp"
+        android:orientation="horizontal"
+        android:paddingHorizontal="9dp"
+        android:paddingVertical="4dp">
+
+        <TextView
+            android:id="@+id/widget_battery_refresh_label"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:fontFamily="sans-serif-medium"
+            android:includeFontPadding="false"
+            android:letterSpacing="0.04"
+            android:maxLines="1"
+            android:text="Refresh"
+            android:textAllCaps="true"
+            android:textColor="#FFF5F5F7"
+            android:textSize="9sp" />
+    </LinearLayout>
+</FrameLayout>

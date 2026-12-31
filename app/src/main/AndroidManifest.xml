@@ -119,6 +119,42 @@
                 android:resource="@xml/widget_live_icon_info" />
         </receiver>
 
+        <receiver
+            android:name=".widget.AnalogDialWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_analog_dial_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_analog_dial_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.BatteryGaugeWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_battery_gauge_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_battery_gauge_info" />
+        </receiver>
+
+        <receiver
+            android:name=".widget.QuickDockWidgetProvider"
+            android:exported="true"
+            android:label="@string/widget_quick_dock_name">
+            <intent-filter>
+                <action android:name="android.appwidget.action.APPWIDGET_UPDATE" />
+            </intent-filter>
+            <meta-data
+                android:name="android.appwidget.provider"
+                android:resource="@xml/widget_quick_dock_info" />
+        </receiver>
+
         <service
             android:name=".alarm.AlarmRingingService"
             android:exported="false"

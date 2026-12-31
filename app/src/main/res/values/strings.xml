@@ -1,5 +1,8 @@
 <resources>
     <string name="app_name">Lume</string>
     <string name="widget_name">Lume Live Clock</string>
+    <string name="widget_analog_dial_name">Lume Analog Dial</string>
+    <string name="widget_battery_gauge_name">Lume Battery Gauge</string>
+    <string name="widget_quick_dock_name">Lume Quick Dock</string>
     <string name="media_listener_label">Lume Media &amp; Charging Trigger</string>
 </resources>

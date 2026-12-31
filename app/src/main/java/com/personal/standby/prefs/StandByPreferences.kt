@@ -51,7 +51,12 @@ enum class WidgetType(val displayName: String) {
     WEATHER("Weather"),
     BATTERY("Battery"),
     STOPWATCH("Stopwatch"),
-    MEDIA("Now Playing")
+    MEDIA("Now Playing"),
+    WORLD_CLOCKS("World Clocks"),
+    TIMER_DIAL("Timer Dial"),
+    SUN_MOON("Sun & Moon"),
+    NIGHT_SOUND("Sleep Sounds"),
+    FOCUS_BREATH("Focus & Breath")
 }
 
 data class StandBySettings(

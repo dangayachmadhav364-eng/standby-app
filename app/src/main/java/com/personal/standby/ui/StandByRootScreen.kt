@@ -129,7 +129,10 @@ import com.personal.standby.ui.theme.LumeRadius
 import com.personal.standby.ui.theme.LumeSpace
 import com.personal.standby.ui.theme.LumeTouch
 import com.personal.standby.ui.theme.lumePressScale
+import com.personal.standby.widget.AnalogDialWidgetProvider
+import com.personal.standby.widget.BatteryGaugeWidgetProvider
 import com.personal.standby.widget.LiveClockWidgetProvider
+import com.personal.standby.widget.QuickDockWidgetProvider
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.launch
 import java.text.SimpleDateFormat
@@ -331,6 +334,9 @@ fun StandByRootScreen(
             overlayLaunchEnabled = settings.overlayLaunchEnabled,
             nextAlarmLabel = nextAlarmLabel
         )
+        AnalogDialWidgetProvider.refreshAll(context)
+        BatteryGaugeWidgetProvider.refreshAll(context)
+        QuickDockWidgetProvider.refreshAll(context)
     }
 
     // Display Sleep (*Never*, *20s*, *Auto in Dark*) + Nudge/Tap-to-Wake
@@ -621,6 +627,15 @@ fun StandByRootScreen(
                             onOpenChargingPanel = {
                                 hudInteractionSeq++
                                 activeOverlay = ActiveOverlay.CHARGING
+                            },
+                            onCycleWorldCity = { idx ->
+                                val updated = WorldTimeCatalog.cycleCityAt(settings.worldTimeCitiesCsv, idx)
+                                scope.launch { prefs.setWorldTimeCitiesCsv(updated) }
+                            },
+                            onOpenCityPicker = { slot ->
+                                wakeSeq++
+                                hudInteractionSeq++
+                                cityPickerSlot = slot
                             }
                         )
                     }

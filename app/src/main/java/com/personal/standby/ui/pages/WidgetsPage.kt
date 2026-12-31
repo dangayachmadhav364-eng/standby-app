@@ -41,7 +41,6 @@ import androidx.compose.ui.graphics.asImageBitmap
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.layout.ContentScale
 import androidx.compose.ui.platform.LocalHapticFeedback
-import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
@@ -49,7 +48,6 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.data.BatteryTelemetry
 import com.personal.standby.data.CalendarEventItem
-import com.personal.standby.data.WeatherRepository
 import com.personal.standby.data.WeatherSnapshot
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.media.NowPlayingState
@@ -96,8 +94,6 @@ import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
-import java.util.Locale
-import java.util.TimeZone
 
 private const val IDLE_CHROME_FADE_MS = 5_000L
 
@@ -126,6 +122,8 @@ fun WidgetsPage(
     onCycleLeft: () -> Unit,
     onCycleRight: () -> Unit,
     onOpenChargingPanel: () -> Unit,
+    onOpenCityPicker: ((Int) -> Unit)? = null,
+    onCycleWorldCity: ((Int) -> Unit)? = null,
     smartStackEnabled: Boolean = false,
     idleChromeFadeEnabled: Boolean = true,
     albumGlowEnabled: Boolean = true,
@@ -386,6 +384,8 @@ fun WidgetsPage(
                         onWakeChrome = currentMarkInteraction,
                         onCycle = handleCycleLeft,
                         onOpenChargingPanel = onOpenChargingPanel,
+                        onOpenCityPicker = onOpenCityPicker,
+                        onCycleWorldCity = onCycleWorldCity,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -419,6 +419,8 @@ fun WidgetsPage(
                         onWakeChrome = currentMarkInteraction,
                         onCycle = handleCycleRight,
                         onOpenChargingPanel = onOpenChargingPanel,
+                        onOpenCityPicker = onOpenCityPicker,
+                        onCycleWorldCity = onCycleWorldCity,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -470,10 +472,11 @@ private fun WidgetSlot(
     onWakeChrome: () -> Unit,
     onCycle: () -> Unit,
     onOpenChargingPanel: () -> Unit,
+    onOpenCityPicker: ((Int) -> Unit)? = null,
+    onCycleWorldCity: ((Int) -> Unit)? = null,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
-    val locale = LocalLocale.current.platformLocale
     val glowModifier = if (type == WidgetType.MEDIA) {
         Modifier.drawBehind {
             val c = glowColorProvider()
@@ -613,169 +616,21 @@ private fun WidgetSlot(
             }
 
             WidgetType.WEATHER -> {
-                Column(
-                    modifier = Modifier.fillMaxSize(),
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Text(
-                        text = (weather?.cityLabel ?: "WEATHER").uppercase(locale),
-                        color = accentColor,
-                        fontSize = 11.5.sp,
-                        letterSpacing = 1.4.sp,
-                        fontWeight = FontWeight.Bold,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        modifier = Modifier.padding(end = LumeTouch.CompactTarget)
-                    )
-                    if (weather != null) {
-                        Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                            Text(
-                                text = WeatherRepository.formatTemp(weather.currentTempC, useFahrenheit),
-                                color = LumeColors.TextPrimary,
-                                fontSize = 54.sp,
-                                fontWeight = FontWeight.Light,
-                                style = TextStyle(fontFeatureSettings = "tnum")
-                            )
-                            Text(
-                                text = "${weather.conditionText} · Feels ${WeatherRepository.formatTemp(weather.apparentTempC, useFahrenheit)}",
-                                color = LumeColors.TextSecondary,
-                                fontSize = 14.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            val rainPart = weather.precipProbabilityPct?.let { "Rain $it%" }
-                            val uvPart = weather.uvIndex?.let { String.format(Locale.US, "UV %.0f", it) }
-                            val metaLine = listOfNotNull(rainPart, uvPart).joinToString(" · ").ifEmpty {
-                                val sr = weather.sunriseEpochMs
-                                val ss = weather.sunsetEpochMs
-                                if (sr != null && ss != null) {
-                                    val tz = TimeZone.getDefault()
-                                    "↑ ${WeatherRepository.formatSunTime(sr, tz, use24Hour)} · ↓ ${WeatherRepository.formatSunTime(ss, tz, use24Hour)}"
-                                } else {
-                                    ""
-                                }
-                            }
-                            if (metaLine.isNotEmpty()) {
-                                Text(
-                                    text = metaLine,
-                                    color = LumeColors.TextMuted,
-                                    fontSize = 12.sp,
-                                    style = TextStyle(fontFeatureSettings = "tnum"),
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
-                                )
-                            }
-                        }
-                        Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
-                            HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                weather.hourly.take(4).forEach { h ->
-                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                        Text(
-                                            text = h.hourLabel,
-                                            color = LumeColors.TextMuted,
-                                            fontSize = 12.sp,
-                                            style = TextStyle(fontFeatureSettings = "tnum")
-                                        )
-                                        Text(
-                                            text = "${WeatherRepository.convertTemp(h.tempC, useFahrenheit)}°",
-                                            color = LumeColors.TextPrimary,
-                                            fontSize = 15.5.sp,
-                                            fontWeight = FontWeight.SemiBold,
-                                            style = TextStyle(fontFeatureSettings = "tnum")
-                                        )
-                                    }
-                                }
-                            }
-                        }
-                    } else {
-                        LumeEmptyStateCard(
-                            title = "FETCHING FORECAST",
-                            subtitle = "Loading Open-Meteo conditions...",
-                            accentColor = LumeColors.TextSecondary,
-                            framed = false
-                        )
-                        Spacer(modifier = Modifier.height(1.dp))
-                    }
-                }
+                WeatherDialWidget(
+                    weather = weather,
+                    useFahrenheit = useFahrenheit,
+                    accentColor = accentColor,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             WidgetType.BATTERY -> {
-                Column(
-                    modifier = Modifier
-                        .fillMaxSize()
-                        .clickable {
-                            haptic.performHapticFeedback(HapticFeedbackType.TextHandleMove)
-                            onOpenChargingPanel()
-                        },
-                    verticalArrangement = Arrangement.SpaceBetween
-                ) {
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(end = LumeTouch.CompactTarget),
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
-                    ) {
-                        Text(
-                            text = "BATTERY",
-                            color = accentColor,
-                            fontSize = 11.5.sp,
-                            letterSpacing = 1.4.sp,
-                            fontWeight = FontWeight.Bold
-                        )
-                        if (telemetry.isOverheating) {
-                            LumeStatusBadge(
-                                text = "HOT",
-                                fgColor = LumeColors.DangerRed,
-                                bgColor = LumeColors.DangerRedBg
-                            )
-                        }
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
-                        Text(
-                            text = "${telemetry.percent}%",
-                            color = LumeColors.TextPrimary,
-                            fontSize = 54.sp,
-                            fontWeight = FontWeight.Bold,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                        Text(
-                            text = String.format(Locale.US, "%.1f W · %.1f °C", telemetry.watts, telemetry.tempC),
-                            color = if (telemetry.isOverheating) LumeColors.DangerRed else LumeColors.TextSecondary,
-                            fontSize = 15.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            style = TextStyle(fontFeatureSettings = "tnum")
-                        )
-                    }
-                    Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
-                        HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = telemetry.chargingLabel,
-                                color = accentColor,
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                            Text(
-                                text = "TAP FOR GRAPH",
-                                color = LumeColors.TextMuted,
-                                fontSize = 10.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.8.sp
-                            )
-                        }
-                    }
-                }
+                BatteryDialWidget(
+                    telemetry = telemetry,
+                    accentColor = accentColor,
+                    onOpenChargingPanel = onOpenChargingPanel,
+                    modifier = Modifier.fillMaxSize()
+                )
             }
 
             WidgetType.STOPWATCH -> {
@@ -788,6 +643,51 @@ private fun WidgetSlot(
                     mediaBridge = mediaBridge,
                     accentColor = accentColor,
                     nightModeActive = nightModeActive
+                )
+            }
+
+            WidgetType.WORLD_CLOCKS -> {
+                WorldClocksWidget(
+                    worldTimeCitiesCsv = worldTimeCitiesCsv,
+                    use24Hour = use24Hour,
+                    timeMillisProvider = timeMillisProvider,
+                    accentColor = accentColor,
+                    onOpenCityPicker = onOpenCityPicker,
+                    onCycleCity = onCycleWorldCity,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            WidgetType.TIMER_DIAL -> {
+                TimerDialWidget(
+                    accentColor = accentColor,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            WidgetType.SUN_MOON -> {
+                SunMoonWidget(
+                    weather = weather,
+                    use24Hour = use24Hour,
+                    timeMillisProvider = timeMillisProvider,
+                    accentColor = accentColor,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            WidgetType.NIGHT_SOUND -> {
+                SleepSoundsWidget(
+                    accentColor = accentColor,
+                    nightModeActive = nightModeActive,
+                    modifier = Modifier.fillMaxSize()
+                )
+            }
+
+            WidgetType.FOCUS_BREATH -> {
+                BreathingFocusWidget(
+                    accentColor = accentColor,
+                    nightModeActive = nightModeActive,
+                    modifier = Modifier.fillMaxSize()
                 )
             }
         }
