@@ -11,6 +11,7 @@ import android.os.Bundle
 import android.provider.Settings
 import androidx.core.content.ContextCompat
 import com.personal.standby.charging.ChargingPromptNotifier
+import com.personal.standby.diagnostics.SessionTrigger
 import com.personal.standby.ui.LumeActivity
 
 enum class LaunchTarget {
@@ -24,6 +25,8 @@ enum class LaunchTarget {
  * overlay windows above a secure keyguard), otherwise routes to showWhenLocked LumeActivity.
  */
 object LumeLaunchRouter {
+
+    const val EXTRA_TRIGGER_SOURCE = "extra_trigger_source"
 
     fun resolveLaunchTarget(
         overlayEnabled: Boolean,
@@ -84,7 +87,8 @@ object LumeLaunchRouter {
     fun buildLockScreenActivityPendingIntent(
         context: Context,
         requestCode: Int,
-        fromChargingPrompt: Boolean = true
+        fromChargingPrompt: Boolean = true,
+        trigger: SessionTrigger = if (fromChargingPrompt) SessionTrigger.AUTO_LAUNCH_LOCKED else SessionTrigger.MANUAL
     ): PendingIntent {
         val actIntent = Intent(context, LumeActivity::class.java).apply {
             flags = Intent.FLAG_ACTIVITY_NEW_TASK or
@@ -92,6 +96,7 @@ object LumeLaunchRouter {
                 Intent.FLAG_ACTIVITY_SINGLE_TOP
             putExtra("from_charging_prompt", fromChargingPrompt)
             putExtra("lock_screen_launch", true)
+            putExtra(EXTRA_TRIGGER_SOURCE, trigger.name)
         }
         return PendingIntent.getActivity(
             context,
@@ -106,7 +111,8 @@ object LumeLaunchRouter {
         context: Context,
         requestCode: Int,
         overlayEnabled: Boolean,
-        fromChargingPrompt: Boolean
+        fromChargingPrompt: Boolean,
+        trigger: SessionTrigger = if (fromChargingPrompt) SessionTrigger.CHARGING_PROMPT else SessionTrigger.MANUAL
     ): PendingIntent {
         val target = resolveLaunchTarget(
             overlayEnabled = overlayEnabled,
@@ -117,6 +123,7 @@ object LumeLaunchRouter {
             LaunchTarget.OVERLAY_SERVICE -> {
                 val svcIntent = Intent(context, LumeOverlayService::class.java).apply {
                     putExtra(LumeOverlayService.EXTRA_FROM_CHARGING, fromChargingPrompt)
+                    putExtra(EXTRA_TRIGGER_SOURCE, trigger.name)
                 }
                 PendingIntent.getForegroundService(
                     context,
@@ -129,13 +136,19 @@ object LumeLaunchRouter {
                 buildLockScreenActivityPendingIntent(
                     context = context,
                     requestCode = requestCode,
-                    fromChargingPrompt = fromChargingPrompt
+                    fromChargingPrompt = fromChargingPrompt,
+                    trigger = trigger
                 )
             }
         }
     }
 
-    fun launch(context: Context, overlayEnabled: Boolean, fromChargingPrompt: Boolean = false) {
+    fun launch(
+        context: Context,
+        overlayEnabled: Boolean,
+        fromChargingPrompt: Boolean = false,
+        trigger: SessionTrigger = if (fromChargingPrompt) SessionTrigger.CHARGING_PROMPT else SessionTrigger.MANUAL
+    ) {
         val target = resolveLaunchTarget(
             overlayEnabled = overlayEnabled,
             canDrawOverlays = canDrawOverlays(context),
@@ -145,6 +158,7 @@ object LumeLaunchRouter {
             LaunchTarget.OVERLAY_SERVICE -> {
                 val svcIntent = Intent(context, LumeOverlayService::class.java).apply {
                     putExtra(LumeOverlayService.EXTRA_FROM_CHARGING, fromChargingPrompt)
+                    putExtra(EXTRA_TRIGGER_SOURCE, trigger.name)
                 }
                 ContextCompat.startForegroundService(context, svcIntent)
             }
@@ -154,6 +168,7 @@ object LumeLaunchRouter {
                         Intent.FLAG_ACTIVITY_CLEAR_TOP or
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra("from_charging_prompt", fromChargingPrompt)
+                    putExtra(EXTRA_TRIGGER_SOURCE, trigger.name)
                 }
                 context.startActivity(actIntent)
             }
@@ -167,7 +182,10 @@ object LumeLaunchRouter {
      * 2. Also fires a Full-Screen Intent wake notification when USE_FULL_SCREEN_INTENT is allowed
      *    (or as fallback when Appear on Top is not granted), ensuring One UI wakes over AOD/keyguard.
      */
-    fun launchOverLockScreen(context: Context): Boolean {
+    fun launchOverLockScreen(
+        context: Context,
+        trigger: SessionTrigger = SessionTrigger.AUTO_LAUNCH_LOCKED
+    ): Boolean {
         val canOverlay = canDrawOverlays(context)
         val canFsi = canUseFullScreenIntent(context)
         var launchedDirectly = false
@@ -180,6 +198,7 @@ object LumeLaunchRouter {
                         Intent.FLAG_ACTIVITY_SINGLE_TOP
                     putExtra("from_charging_prompt", true)
                     putExtra("lock_screen_launch", true)
+                    putExtra(EXTRA_TRIGGER_SOURCE, trigger.name)
                 }
                 context.startActivity(actIntent)
                 true
@@ -211,7 +230,7 @@ object LumeLaunchRouter {
     fun launchForAutoResume(context: Context, overlayEnabled: Boolean): Boolean {
         val locked = isDeviceLocked(context)
         if (locked) {
-            return launchOverLockScreen(context)
+            return launchOverLockScreen(context, trigger = SessionTrigger.AUTO_RESUME_20S)
         }
         val target = resolveLaunchTarget(
             overlayEnabled = overlayEnabled,
@@ -223,6 +242,7 @@ object LumeLaunchRouter {
                 LaunchTarget.OVERLAY_SERVICE -> {
                     val svcIntent = Intent(context, LumeOverlayService::class.java).apply {
                         putExtra(LumeOverlayService.EXTRA_FROM_CHARGING, true)
+                        putExtra(EXTRA_TRIGGER_SOURCE, SessionTrigger.AUTO_RESUME_20S.name)
                     }
                     ContextCompat.startForegroundService(context, svcIntent)
                 }
@@ -233,6 +253,7 @@ object LumeLaunchRouter {
                             Intent.FLAG_ACTIVITY_SINGLE_TOP
                         putExtra("from_charging_prompt", true)
                         putExtra("auto_resumed", true)
+                        putExtra(EXTRA_TRIGGER_SOURCE, SessionTrigger.AUTO_RESUME_20S.name)
                     }
                     context.startActivity(actIntent)
                 }

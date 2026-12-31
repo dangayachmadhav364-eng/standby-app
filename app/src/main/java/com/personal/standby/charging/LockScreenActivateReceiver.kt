@@ -3,6 +3,7 @@ package com.personal.standby.charging
 import android.content.BroadcastReceiver
 import android.content.Context
 import android.content.Intent
+import com.personal.standby.diagnostics.SessionTrigger
 import com.personal.standby.overlay.LumeLaunchRouter
 
 /**
@@ -13,6 +14,6 @@ import com.personal.standby.overlay.LumeLaunchRouter
 class LockScreenActivateReceiver : BroadcastReceiver() {
     override fun onReceive(context: Context, intent: Intent?) {
         ChargingPromptNotifier.cancel(context)
-        LumeLaunchRouter.launchOverLockScreen(context)
+        LumeLaunchRouter.launchOverLockScreen(context, trigger = SessionTrigger.CHARGING_PROMPT)
     }
 }

@@ -2,6 +2,8 @@ package com.personal.standby.ui
 
 import android.Manifest
 import android.app.AlarmManager
+import android.content.ClipData
+import android.content.ClipboardManager
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
@@ -62,6 +64,8 @@ import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalHapticFeedback
+import androidx.compose.ui.platform.LocalLocale
+import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -77,11 +81,19 @@ import com.personal.standby.data.ApkDownloadResult
 import com.personal.standby.data.ApkUpdateInstaller
 import com.personal.standby.data.ReleaseInfo
 import com.personal.standby.data.ReleaseUpdateChecker
+import com.personal.standby.diagnostics.LumeSurface
+import com.personal.standby.diagnostics.SessionEndReason
+import com.personal.standby.diagnostics.SessionLogCodec
+import com.personal.standby.diagnostics.SessionLogEntry
+import com.personal.standby.diagnostics.SessionLogStore
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.BeatMode
 import java.io.File
+import java.text.SimpleDateFormat
+import java.util.Date
 import java.util.Locale
+import java.util.TimeZone
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.DisplaySleepMode
 import com.personal.standby.prefs.SettingsBackupCodec
@@ -1221,7 +1233,233 @@ private fun LumeSettingsScreen(
             }
         }
 
+        // CARD 6: USAGE & TRIGGER LOG (zero extra permissions)
+        UsageAndTriggerLogCard(accent = accent)
+
         Spacer(modifier = Modifier.height(LumeSpace.Md))
+    }
+}
+
+@Composable
+private fun UsageAndTriggerLogCard(accent: Color) {
+    val context = LocalContext.current
+    val locale = LocalLocale.current.platformLocale
+    val revision by SessionLogStore.revision.collectAsState()
+    var showAll by remember { mutableStateOf(false) }
+
+    val entries = remember(context, revision) { SessionLogStore.load(context) }
+    val nowMs = remember(revision) { System.currentTimeMillis() }
+    val timeZone = remember { TimeZone.getDefault() }
+    val totals = remember(entries, nowMs, timeZone) {
+        SessionLogCodec.todayTotals(entries, nowMs, timeZone)
+    }
+    val rowTimeFormat = remember(locale, timeZone) {
+        SimpleDateFormat("EEE HH:mm", locale).apply { this.timeZone = timeZone }
+    }
+
+    SettingsCard(title = "USAGE & TRIGGER LOG") {
+        Text(
+            text = "Recorded locally with zero extra permissions. Only Activity sessions count toward Android Digital Wellbeing screen time.",
+            color = LumeColors.TextMuted,
+            fontSize = 12.sp
+        )
+        Spacer(modifier = Modifier.height(LumeSpace.Md))
+
+        // Today's per-surface summary (matches Digital Wellbeing midnight reset)
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+        ) {
+            SurfaceTotalTile(
+                label = "ACTIVITY",
+                value = SessionLogCodec.formatDuration(totals.activityMs),
+                valueColor = if (totals.activityMs > 0L) LumeColors.SetupAmber else LumeColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            SurfaceTotalTile(
+                label = "OVERLAY",
+                value = SessionLogCodec.formatDuration(totals.overlayMs),
+                valueColor = if (totals.overlayMs > 0L) LumeColors.ReadyGreen else LumeColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+            SurfaceTotalTile(
+                label = "SAVER",
+                value = SessionLogCodec.formatDuration(totals.screenSaverMs),
+                valueColor = if (totals.screenSaverMs > 0L) LumeColors.ReadyGreen else LumeColors.TextPrimary,
+                modifier = Modifier.weight(1f)
+            )
+        }
+
+        Spacer(modifier = Modifier.height(LumeSpace.Md))
+
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+        ) {
+            LumeSecondaryPillButton(
+                text = "Copy Log",
+                textColor = accent,
+                height = LumeTouch.CompactTarget,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    try {
+                        val text = SessionLogCodec.formatPlainText(
+                            entries = entries,
+                            nowEpochMs = System.currentTimeMillis(),
+                            timeZone = timeZone,
+                            locale = locale
+                        )
+                        val clipboard = context.getSystemService(Context.CLIPBOARD_SERVICE) as? ClipboardManager
+                        clipboard?.setPrimaryClip(ClipData.newPlainText("Lume Usage Log", text))
+                        Toast.makeText(context, "Copied ${entries.size} log entries", Toast.LENGTH_SHORT).show()
+                    } catch (_: Exception) {
+                        Toast.makeText(context, "Could not copy log", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+            LumeSecondaryPillButton(
+                text = "Clear",
+                textColor = if (entries.isNotEmpty()) LumeColors.DangerRed else LumeColors.TextMuted,
+                height = LumeTouch.CompactTarget,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    if (entries.isNotEmpty()) {
+                        SessionLogStore.clear(context)
+                        showAll = false
+                        Toast.makeText(context, "Usage log cleared", Toast.LENGTH_SHORT).show()
+                    }
+                }
+            )
+        }
+
+        Spacer(modifier = Modifier.height(LumeSpace.Md))
+
+        if (entries.isEmpty()) {
+            Text(
+                text = "No sessions recorded yet. Launches from charging, widget, Quick Settings, or Screen Saver will appear here.",
+                color = LumeColors.TextMuted,
+                fontSize = 12.sp
+            )
+        } else {
+            val visible = if (showAll) entries else entries.take(8)
+            Column(verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)) {
+                visible.forEach { entry ->
+                    SessionLogRow(
+                        entry = entry,
+                        nowMs = nowMs,
+                        startText = rowTimeFormat.format(Date(entry.startEpochMs))
+                    )
+                }
+            }
+            if (entries.size > 8) {
+                Spacer(modifier = Modifier.height(LumeSpace.Sm))
+                LumeSecondaryPillButton(
+                    text = if (showAll) "Show recent 8" else "Show all (${entries.size})",
+                    height = LumeTouch.CompactTarget,
+                    modifier = Modifier.fillMaxWidth(),
+                    onClick = { showAll = !showAll }
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun SurfaceTotalTile(
+    label: String,
+    value: String,
+    valueColor: Color,
+    modifier: Modifier = Modifier
+) {
+    val shape = RoundedCornerShape(LumeRadius.Chip)
+    Column(
+        modifier = modifier
+            .clip(shape)
+            .background(LumeColors.ElevatedSurface)
+            .border(1.dp, LumeColors.CardBorder, shape)
+            .padding(horizontal = LumeSpace.Sm, vertical = 10.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.spacedBy(2.dp)
+    ) {
+        Text(
+            text = label,
+            color = LumeColors.TextMuted,
+            fontSize = 10.sp,
+            letterSpacing = 0.8.sp,
+            fontWeight = FontWeight.Bold,
+            maxLines = 1
+        )
+        Text(
+            text = value,
+            color = valueColor,
+            fontSize = 15.sp,
+            fontWeight = FontWeight.Bold,
+            style = TextStyle(fontFeatureSettings = "tnum"),
+            maxLines = 1
+        )
+    }
+}
+
+@Composable
+private fun SessionLogRow(
+    entry: SessionLogEntry,
+    nowMs: Long,
+    startText: String
+) {
+    val badgeFg = if (entry.surface == LumeSurface.ACTIVITY) LumeColors.SetupAmber else LumeColors.ReadyGreen
+    val badgeBg = if (entry.surface == LumeSurface.ACTIVITY) LumeColors.SetupAmberBg else LumeColors.ReadyGreenBg
+    val durationLabel = if (entry.endEpochMs == null) {
+        "${SessionLogCodec.formatDuration(entry.durationMs(nowMs))} · Active"
+    } else {
+        "${SessionLogCodec.formatDuration(entry.durationMs(nowMs))} · ${entry.endReason.label}"
+    }
+    val lockLabel = if (entry.lockedAtStart) "Locked" else "Unlocked"
+    val overlayLabel = if (entry.overlayEnabled) "Overlay ON" else "Overlay OFF"
+    val drawLabel = if (entry.canDrawOverlays) "Draw OK" else "Draw NO"
+
+    Column(
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(LumeRadius.Control))
+            .background(LumeColors.Background)
+            .border(1.dp, LumeColors.Divider, RoundedCornerShape(LumeRadius.Control))
+            .padding(horizontal = LumeSpace.Md, vertical = 10.dp),
+        verticalArrangement = Arrangement.spacedBy(4.dp)
+    ) {
+        Row(
+            modifier = Modifier.fillMaxWidth(),
+            horizontalArrangement = Arrangement.SpaceBetween,
+            verticalAlignment = Alignment.CenterVertically
+        ) {
+            LumeStatusBadge(
+                text = entry.surface.label.uppercase(LocalLocale.current.platformLocale),
+                fgColor = badgeFg,
+                bgColor = badgeBg
+            )
+            Text(
+                text = "$startText · $durationLabel",
+                color = LumeColors.TextSecondary,
+                fontSize = 11.5.sp,
+                style = TextStyle(fontFeatureSettings = "tnum"),
+                maxLines = 1
+            )
+        }
+        Text(
+            text = entry.trigger.label,
+            color = LumeColors.TextPrimary,
+            fontSize = 13.sp,
+            fontWeight = FontWeight.SemiBold,
+            maxLines = 1
+        )
+        Text(
+            text = buildString {
+                append("$lockLabel · ${entry.pluggedLabel} · $overlayLabel · $drawLabel")
+                if (entry.versionName.isNotBlank()) append(" · v${entry.versionName}")
+            },
+            color = LumeColors.TextMuted,
+            fontSize = 11.5.sp,
+            maxLines = 2
+        )
     }
 }
 

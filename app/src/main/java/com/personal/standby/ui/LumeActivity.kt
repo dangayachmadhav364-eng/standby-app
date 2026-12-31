@@ -15,6 +15,7 @@ import androidx.core.content.ContextCompat
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.personal.standby.BuildConfig
 import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.charging.UnplugKillswitchPolicy
 import com.personal.standby.charging.UnplugReconnectStore
@@ -22,7 +23,12 @@ import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
 import com.personal.standby.data.WeatherRepository
+import com.personal.standby.diagnostics.LumeSurface
+import com.personal.standby.diagnostics.SessionEndReason
+import com.personal.standby.diagnostics.SessionLogCodec
+import com.personal.standby.diagnostics.SessionLogStore
 import com.personal.standby.media.MediaControllerBridge
+import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.security.KeyguardMonitor
@@ -45,6 +51,8 @@ class LumeActivity : ComponentActivity() {
     private lateinit var keyguardMonitor: KeyguardMonitor
     private var receiverRegistered = false
     private var wasPlugged = false
+    private var activeSessionId = -1L
+    private var pendingEndReason = SessionEndReason.SYSTEM_STOP
 
     private val batteryReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -65,8 +73,18 @@ class LumeActivity : ComponentActivity() {
     }
 
     private fun killOnUnplug() {
+        pendingEndReason = SessionEndReason.UNPLUG_KILLSWITCH
+        closeSessionLog(SessionEndReason.UNPLUG_KILLSWITCH)
         UnplugReconnectStore.recordUnplugKill(applicationContext)
         finishAndRemoveTask()
+    }
+
+    private fun closeSessionLog(reason: SessionEndReason) {
+        val id = activeSessionId
+        if (id > 0L) {
+            activeSessionId = -1L
+            SessionLogStore.endSession(applicationContext, id, reason)
+        }
     }
 
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -81,12 +99,31 @@ class LumeActivity : ComponentActivity() {
         prefs = StandByPreferences(applicationContext)
         val initialSettings = runBlocking { runCatching { prefs.settingsFlow.first() }.getOrDefault(StandBySettings()) }
         batteryMonitor = BatteryMonitor(applicationContext)
-        wasPlugged = batteryMonitor.refresh().pluggedType != 0
+        val initialTelemetry = batteryMonitor.refresh()
+        wasPlugged = initialTelemetry.pluggedType != 0
         lightMonitor = AmbientLightMonitor(applicationContext)
         mediaBridge = MediaControllerBridge(applicationContext)
         weatherRepo = WeatherRepository(applicationContext, prefs)
         calendarRepo = CalendarRepository(applicationContext)
         keyguardMonitor = KeyguardMonitor(applicationContext)
+
+        val trigger = SessionLogCodec.resolveTriggerFromExtras(
+            explicitSource = intent?.getStringExtra(LumeLaunchRouter.EXTRA_TRIGGER_SOURCE),
+            lockScreenLaunch = intent?.getBooleanExtra("lock_screen_launch", false) == true,
+            autoResumed = intent?.getBooleanExtra("auto_resumed", false) == true,
+            fromChargingPrompt = intent?.getBooleanExtra("from_charging_prompt", false) == true
+        )
+        pendingEndReason = SessionEndReason.SYSTEM_STOP
+        activeSessionId = SessionLogStore.startSession(
+            context = applicationContext,
+            surface = LumeSurface.ACTIVITY,
+            trigger = trigger,
+            lockedAtStart = LumeLaunchRouter.isDeviceLocked(applicationContext),
+            overlayEnabled = initialSettings.overlayLaunchEnabled,
+            canDrawOverlays = LumeLaunchRouter.canDrawOverlays(applicationContext),
+            pluggedType = initialTelemetry.pluggedType,
+            versionName = BuildConfig.VERSION_NAME
+        )
 
         setContent {
             val settings by prefs.settingsFlow.collectAsState(initial = initialSettings)
@@ -125,13 +162,18 @@ class LumeActivity : ComponentActivity() {
                 calendarRepo = calendarRepo,
                 nightModeActive = nightModeActive,
                 isDeviceLocked = isDeviceLocked,
-                onExit = { finish() }
+                onExit = {
+                    pendingEndReason = SessionEndReason.USER_EXIT
+                    closeSessionLog(SessionEndReason.USER_EXIT)
+                    finish()
+                }
             )
         }
     }
 
     override fun onNewIntent(intent: Intent) {
         super.onNewIntent(intent)
+        setIntent(intent)
         ChargingPromptNotifier.cancel(this)
     }
 
@@ -172,6 +214,11 @@ class LumeActivity : ComponentActivity() {
         keyguardMonitor.stop()
         lightMonitor.stop()
         mediaBridge.stop()
+    }
+
+    override fun onDestroy() {
+        closeSessionLog(pendingEndReason)
+        super.onDestroy()
     }
 
     private fun hideSystemBars() {

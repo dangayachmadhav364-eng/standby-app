@@ -45,7 +45,8 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
                 context = context,
                 requestCode = 30,
                 overlayEnabled = prefs.overlayLaunchEnabled,
-                fromChargingPrompt = false
+                fromChargingPrompt = false,
+                trigger = com.personal.standby.diagnostics.SessionTrigger.WIDGET
             )
         } catch (_: Exception) {
             null

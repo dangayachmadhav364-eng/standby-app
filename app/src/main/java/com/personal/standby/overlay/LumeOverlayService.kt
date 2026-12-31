@@ -26,6 +26,7 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.compose.ui.platform.ViewCompositionStrategy
 import androidx.core.app.NotificationCompat
 import androidx.core.content.ContextCompat
+import com.personal.standby.BuildConfig
 import com.personal.standby.R
 import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.charging.UnplugKillswitchPolicy
@@ -34,6 +35,11 @@ import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
 import com.personal.standby.data.WeatherRepository
+import com.personal.standby.diagnostics.LumeSurface
+import com.personal.standby.diagnostics.SessionEndReason
+import com.personal.standby.diagnostics.SessionLogCodec
+import com.personal.standby.diagnostics.SessionLogStore
+import com.personal.standby.diagnostics.SessionTrigger
 import com.personal.standby.dream.DreamComposeLifecycleOwner
 import com.personal.standby.media.MediaControllerBridge
 import com.personal.standby.prefs.StandByPreferences
@@ -75,6 +81,16 @@ class LumeOverlayService : Service() {
     private var layoutParams: WindowManager.LayoutParams? = null
     private var receiverRegistered = false
     private var wasPlugged = false
+    private var activeSessionId = -1L
+    private var pendingEndReason = SessionEndReason.SYSTEM_STOP
+
+    private fun closeSessionLog(reason: SessionEndReason) {
+        val id = activeSessionId
+        if (id > 0L) {
+            activeSessionId = -1L
+            SessionLogStore.endSession(applicationContext, id, reason)
+        }
+    }
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
@@ -84,11 +100,15 @@ class LumeOverlayService : Service() {
                     if (telemetry.pluggedType != 0) {
                         wasPlugged = true
                     } else if (UnplugKillswitchPolicy.shouldKillOnBatteryUpdate(wasPlugged, telemetry.pluggedType)) {
+                        pendingEndReason = SessionEndReason.UNPLUG_KILLSWITCH
+                        closeSessionLog(SessionEndReason.UNPLUG_KILLSWITCH)
                         UnplugReconnectStore.recordUnplugKill(applicationContext)
                         stopSelf()
                     }
                 }
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    pendingEndReason = SessionEndReason.UNPLUG_KILLSWITCH
+                    closeSessionLog(SessionEndReason.UNPLUG_KILLSWITCH)
                     UnplugReconnectStore.recordUnplugKill(applicationContext)
                     stopSelf()
                 }
@@ -100,6 +120,8 @@ class LumeOverlayService : Service() {
 
     override fun onStartCommand(intent: Intent?, flags: Int, startId: Int): Int {
         if (intent?.action == ACTION_STOP) {
+            pendingEndReason = SessionEndReason.USER_EXIT
+            closeSessionLog(SessionEndReason.USER_EXIT)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -114,6 +136,8 @@ class LumeOverlayService : Service() {
         ChargingPromptNotifier.cancel(applicationContext)
 
         if (!Settings.canDrawOverlays(this)) {
+            pendingEndReason = SessionEndReason.OVERLAY_DENIED
+            closeSessionLog(SessionEndReason.OVERLAY_DENIED)
             stopSelf()
             return START_NOT_STICKY
         }
@@ -122,18 +146,25 @@ class LumeOverlayService : Service() {
             return START_NOT_STICKY
         }
 
-        attachOverlayWindow()
+        val trigger = SessionLogCodec.resolveTriggerFromExtras(
+            explicitSource = intent?.getStringExtra(LumeLaunchRouter.EXTRA_TRIGGER_SOURCE),
+            lockScreenLaunch = false,
+            autoResumed = false,
+            fromChargingPrompt = intent?.getBooleanExtra(EXTRA_FROM_CHARGING, false) == true
+        )
+        attachOverlayWindow(trigger)
         return START_NOT_STICKY
     }
 
-    private fun attachOverlayWindow() {
+    private fun attachOverlayWindow(trigger: SessionTrigger) {
         windowManager = getSystemService(Context.WINDOW_SERVICE) as WindowManager
         prefs = StandByPreferences(applicationContext)
         val initialSettings = runBlocking {
             runCatching { prefs.settingsFlow.first() }.getOrDefault(StandBySettings())
         }
         batteryMonitor = BatteryMonitor(applicationContext)
-        wasPlugged = batteryMonitor.refresh().pluggedType != 0
+        val initialTelemetry = batteryMonitor.refresh()
+        wasPlugged = initialTelemetry.pluggedType != 0
         lightMonitor = AmbientLightMonitor(applicationContext).apply {
             updateThreshold(initialSettings.nightModeLuxThreshold)
         }
@@ -206,7 +237,11 @@ class LumeOverlayService : Service() {
                     calendarRepo = calendarRepo,
                     nightModeActive = nightModeActive,
                     isDeviceLocked = isDeviceLocked,
-                    onExit = { stopSelf() }
+                    onExit = {
+                        pendingEndReason = SessionEndReason.USER_EXIT
+                        closeSessionLog(SessionEndReason.USER_EXIT)
+                        stopSelf()
+                    }
                 )
             }
         }
@@ -217,6 +252,7 @@ class LumeOverlayService : Service() {
         }.getOrDefault(false)
 
         if (!added) {
+            pendingEndReason = SessionEndReason.OVERLAY_DENIED
             owner.onDestroy()
             lifecycleOwner = null
             stopSelf()
@@ -225,6 +261,17 @@ class LumeOverlayService : Service() {
 
         overlayView = composeView
         isRunning = true
+        pendingEndReason = SessionEndReason.SYSTEM_STOP
+        activeSessionId = SessionLogStore.startSession(
+            context = applicationContext,
+            surface = LumeSurface.OVERLAY,
+            trigger = trigger,
+            lockedAtStart = LumeLaunchRouter.isDeviceLocked(applicationContext),
+            overlayEnabled = initialSettings.overlayLaunchEnabled,
+            canDrawOverlays = LumeLaunchRouter.canDrawOverlays(applicationContext),
+            pluggedType = initialTelemetry.pluggedType,
+            versionName = BuildConfig.VERSION_NAME
+        )
         composeView.post {
             composeView.requestFocus()
             try {
@@ -265,6 +312,7 @@ class LumeOverlayService : Service() {
 
     override fun onDestroy() {
         isRunning = false
+        closeSessionLog(pendingEndReason)
         if (receiverRegistered) {
             try { unregisterReceiver(powerReceiver) } catch (_: Exception) {}
             receiverRegistered = false

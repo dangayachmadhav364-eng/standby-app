@@ -14,13 +14,19 @@ import androidx.compose.ui.platform.ComposeView
 import androidx.core.view.WindowCompat
 import androidx.core.view.WindowInsetsCompat
 import androidx.core.view.WindowInsetsControllerCompat
+import com.personal.standby.BuildConfig
 import com.personal.standby.charging.ChargingPromptNotifier
 import com.personal.standby.charging.UnplugReconnectStore
 import com.personal.standby.data.AmbientLightMonitor
 import com.personal.standby.data.BatteryMonitor
 import com.personal.standby.data.CalendarRepository
 import com.personal.standby.data.WeatherRepository
+import com.personal.standby.diagnostics.LumeSurface
+import com.personal.standby.diagnostics.SessionEndReason
+import com.personal.standby.diagnostics.SessionLogStore
+import com.personal.standby.diagnostics.SessionTrigger
 import com.personal.standby.media.MediaControllerBridge
+import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.prefs.StandByPreferences
 import com.personal.standby.prefs.StandBySettings
 import com.personal.standby.security.KeyguardMonitor
@@ -41,20 +47,37 @@ class StandByDreamService : DreamService() {
     private var lifecycleOwner: DreamComposeLifecycleOwner? = null
     private var receiverRegistered = false
     private var currentSettings = StandBySettings()
+    private var activeSessionId = -1L
+    private var pendingEndReason = SessionEndReason.SYSTEM_STOP
+
+    private fun closeSessionLog(reason: SessionEndReason) {
+        val id = activeSessionId
+        if (id > 0L) {
+            activeSessionId = -1L
+            SessionLogStore.endSession(applicationContext, id, reason)
+        }
+    }
 
     private val powerReceiver = object : BroadcastReceiver() {
         override fun onReceive(context: Context?, intent: Intent?) {
             when (intent?.action) {
                 Intent.ACTION_POWER_DISCONNECTED -> {
+                    pendingEndReason = SessionEndReason.UNPLUG_KILLSWITCH
+                    closeSessionLog(SessionEndReason.UNPLUG_KILLSWITCH)
                     UnplugReconnectStore.recordUnplugKill(applicationContext)
                     finish()
                 }
                 Intent.ACTION_BATTERY_CHANGED -> {
                     val telemetry = batteryMonitor.refresh(intent)
                     if (!isAllowedForPluggedType(telemetry.pluggedType, currentSettings)) {
-                        if (telemetry.pluggedType == 0) {
+                        val reason = if (telemetry.pluggedType == 0) {
                             UnplugReconnectStore.recordUnplugKill(applicationContext)
+                            SessionEndReason.UNPLUG_KILLSWITCH
+                        } else {
+                            SessionEndReason.CHARGER_TYPE_BLOCKED
                         }
+                        pendingEndReason = reason
+                        closeSessionLog(reason)
                         finish()
                     }
                 }
@@ -78,6 +101,18 @@ class StandByDreamService : DreamService() {
             finish()
             return
         }
+
+        pendingEndReason = SessionEndReason.SYSTEM_STOP
+        activeSessionId = SessionLogStore.startSession(
+            context = applicationContext,
+            surface = LumeSurface.SCREEN_SAVER,
+            trigger = SessionTrigger.SCREEN_SAVER,
+            lockedAtStart = LumeLaunchRouter.isDeviceLocked(applicationContext),
+            overlayEnabled = currentSettings.overlayLaunchEnabled,
+            canDrawOverlays = LumeLaunchRouter.canDrawOverlays(applicationContext),
+            pluggedType = initialTelemetry.pluggedType,
+            versionName = BuildConfig.VERSION_NAME
+        )
 
         lightMonitor = AmbientLightMonitor(applicationContext).apply {
             updateThreshold(currentSettings.nightModeLuxThreshold)
@@ -156,7 +191,11 @@ class StandByDreamService : DreamService() {
                         calendarRepo = calendarRepo,
                         nightModeActive = nightModeActive,
                         isDeviceLocked = isDeviceLocked,
-                        onExit = { finish() }
+                        onExit = {
+                            pendingEndReason = SessionEndReason.USER_EXIT
+                            closeSessionLog(SessionEndReason.USER_EXIT)
+                            finish()
+                        }
                     )
                 }
             }
@@ -182,6 +221,7 @@ class StandByDreamService : DreamService() {
     }
 
     override fun onDetachedFromWindow() {
+        closeSessionLog(pendingEndReason)
         if (receiverRegistered) {
             unregisterReceiver(powerReceiver)
             receiverRegistered = false

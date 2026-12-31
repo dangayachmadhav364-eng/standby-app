@@ -3,6 +3,7 @@ package com.personal.standby.tile
 import android.content.Intent
 import android.service.quicksettings.Tile
 import android.service.quicksettings.TileService
+import com.personal.standby.diagnostics.SessionTrigger
 import com.personal.standby.overlay.LaunchTarget
 import com.personal.standby.overlay.LumeLaunchRouter
 import com.personal.standby.overlay.LumeOverlayService
@@ -48,13 +49,19 @@ class LumeTileService : TileService() {
         )
 
         if (target == LaunchTarget.OVERLAY_SERVICE) {
-            LumeLaunchRouter.launch(this, overlayEnabled = true, fromChargingPrompt = false)
+            LumeLaunchRouter.launch(
+                context = this,
+                overlayEnabled = true,
+                fromChargingPrompt = false,
+                trigger = SessionTrigger.QS_TILE
+            )
             refreshTileState(forceActive = true)
         } else {
             val pending = LumeLaunchRouter.buildLockScreenActivityPendingIntent(
                 context = this,
                 requestCode = 40,
-                fromChargingPrompt = false
+                fromChargingPrompt = false,
+                trigger = SessionTrigger.QS_TILE
             )
             startActivityAndCollapse(pending)
         }

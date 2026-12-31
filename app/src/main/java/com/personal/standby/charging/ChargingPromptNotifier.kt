@@ -62,11 +62,17 @@ object ChargingPromptNotifier {
         ensureChannel(context)
 
         val locked = LumeLaunchRouter.isDeviceLocked(context)
+        val launchTrigger = if (triggerFullScreen) {
+            com.personal.standby.diagnostics.SessionTrigger.AUTO_LAUNCH_LOCKED
+        } else {
+            com.personal.standby.diagnostics.SessionTrigger.CHARGING_PROMPT
+        }
         val launchPending = LumeLaunchRouter.buildLaunchPendingIntent(
             context = context,
             requestCode = 10,
             overlayEnabled = preferOverlay,
-            fromChargingPrompt = true
+            fromChargingPrompt = true,
+            trigger = launchTrigger
         )
 
         // On lock screen, backing the "Activate" button with an internal BroadcastReceiver
