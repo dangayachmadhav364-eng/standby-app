@@ -24,8 +24,8 @@ android {
         applicationId = "com.personal.standby"
         minSdk = 34
         targetSdk = 36
-        versionCode = 21
-        versionName = "3.3.1"
+        versionCode = 22
+        versionName = "3.3.2"
     }
 
     signingConfigs {

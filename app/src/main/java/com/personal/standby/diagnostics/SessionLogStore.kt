@@ -257,6 +257,32 @@ object SessionLogCodec {
         }
     }
 
+    fun encodeReportJson(
+        entries: List<SessionLogEntry>,
+        nowEpochMs: Long,
+        appVersion: String = "",
+        timeZone: TimeZone = TimeZone.getDefault()
+    ): String {
+        val totals = todayTotals(entries, nowEpochMs, timeZone)
+        val totalsObj = JSONObject()
+            .put("activityMs", totals.activityMs)
+            .put("activityFormatted", formatDuration(totals.activityMs))
+            .put("overlayMs", totals.overlayMs)
+            .put("overlayFormatted", formatDuration(totals.overlayMs))
+            .put("screenSaverMs", totals.screenSaverMs)
+            .put("screenSaverFormatted", formatDuration(totals.screenSaverMs))
+            .put("totalMs", totals.totalMs)
+        val entriesArr = JSONArray(encode(entries))
+        return JSONObject()
+            .put("schemaVersion", 1)
+            .put("exportedAtEpochMs", nowEpochMs)
+            .put("appVersion", appVersion)
+            .put("timeZone", timeZone.id)
+            .put("todayTotals", totalsObj)
+            .put("entries", entriesArr)
+            .toString(2)
+    }
+
     fun formatPlainText(
         entries: List<SessionLogEntry>,
         nowEpochMs: Long,

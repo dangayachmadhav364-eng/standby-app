@@ -1246,6 +1246,7 @@ private fun UsageAndTriggerLogCard(accent: Color) {
     val locale = LocalLocale.current.platformLocale
     val revision by SessionLogStore.revision.collectAsState()
     var showAll by remember { mutableStateOf(false) }
+    val scope = rememberCoroutineScope()
 
     val entries = remember(context, revision) { SessionLogStore.load(context) }
     val nowMs = remember(revision) { System.currentTimeMillis() }
@@ -1255,6 +1256,36 @@ private fun UsageAndTriggerLogCard(accent: Color) {
     }
     val rowTimeFormat = remember(locale, timeZone) {
         SimpleDateFormat("EEE HH:mm", locale).apply { this.timeZone = timeZone }
+    }
+    val exportUsageLogLauncher = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.CreateDocument("application/json")
+    ) { uri ->
+        if (uri != null) {
+            scope.launch(Dispatchers.IO) {
+                val ok = try {
+                    val payload = SessionLogCodec.encodeReportJson(
+                        entries = SessionLogStore.load(context),
+                        nowEpochMs = System.currentTimeMillis(),
+                        appVersion = BuildConfig.VERSION_NAME,
+                        timeZone = timeZone
+                    )
+                    context.contentResolver.openOutputStream(uri)?.use { out ->
+                        out.write(payload.toByteArray(Charsets.UTF_8))
+                        out.flush()
+                        true
+                    } ?: false
+                } catch (_: Exception) {
+                    false
+                }
+                withContext(Dispatchers.Main) {
+                    Toast.makeText(
+                        context,
+                        if (ok) "Exported usage log JSON" else "Could not export usage log",
+                        Toast.LENGTH_SHORT
+                    ).show()
+                }
+            }
+        }
     }
 
     SettingsCard(title = "USAGE & TRIGGER LOG") {
@@ -1297,8 +1328,16 @@ private fun UsageAndTriggerLogCard(accent: Color) {
             horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
         ) {
             LumeSecondaryPillButton(
-                text = "Copy Log",
+                text = "Export JSON",
                 textColor = accent,
+                height = LumeTouch.CompactTarget,
+                modifier = Modifier.weight(1f),
+                onClick = {
+                    exportUsageLogLauncher.launch("lume-usage-log.json")
+                }
+            )
+            LumeSecondaryPillButton(
+                text = "Copy Log",
                 height = LumeTouch.CompactTarget,
                 modifier = Modifier.weight(1f),
                 onClick = {
@@ -1317,20 +1356,21 @@ private fun UsageAndTriggerLogCard(accent: Color) {
                     }
                 }
             )
-            LumeSecondaryPillButton(
-                text = "Clear",
-                textColor = if (entries.isNotEmpty()) LumeColors.DangerRed else LumeColors.TextMuted,
-                height = LumeTouch.CompactTarget,
-                modifier = Modifier.weight(1f),
-                onClick = {
-                    if (entries.isNotEmpty()) {
-                        SessionLogStore.clear(context)
-                        showAll = false
-                        Toast.makeText(context, "Usage log cleared", Toast.LENGTH_SHORT).show()
-                    }
-                }
-            )
         }
+        Spacer(modifier = Modifier.height(LumeSpace.Sm))
+        LumeSecondaryPillButton(
+            text = "Clear Log",
+            textColor = if (entries.isNotEmpty()) LumeColors.DangerRed else LumeColors.TextMuted,
+            height = LumeTouch.CompactTarget,
+            modifier = Modifier.fillMaxWidth(),
+            onClick = {
+                if (entries.isNotEmpty()) {
+                    SessionLogStore.clear(context)
+                    showAll = false
+                    Toast.makeText(context, "Usage log cleared", Toast.LENGTH_SHORT).show()
+                }
+            }
+        )
 
         Spacer(modifier = Modifier.height(LumeSpace.Md))
 

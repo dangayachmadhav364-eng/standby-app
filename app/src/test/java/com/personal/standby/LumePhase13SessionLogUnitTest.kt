@@ -194,5 +194,33 @@ class LumePhase13SessionLogUnitTest {
         assertTrue(report.contains("OverlayPref=ON"))
         assertTrue(report.contains("Draw=OK"))
         assertTrue(report.contains("v3.3.1"))
+
+        val jsonStr = SessionLogCodec.encodeReportJson(
+            entries = listOf(
+                SessionLogEntry(
+                    id = 1L,
+                    surface = LumeSurface.ACTIVITY,
+                    trigger = SessionTrigger.AUTO_LAUNCH_LOCKED,
+                    startEpochMs = now - 60L * 60_000L,
+                    endEpochMs = now,
+                    lockedAtStart = true,
+                    overlayEnabled = true,
+                    canDrawOverlays = true,
+                    pluggedLabel = "AC",
+                    endReason = SessionEndReason.UNPLUG_KILLSWITCH,
+                    versionName = "3.3.2"
+                )
+            ),
+            nowEpochMs = now,
+            appVersion = "3.3.2",
+            timeZone = TimeZone.getTimeZone("UTC")
+        )
+        val obj = org.json.JSONObject(jsonStr)
+        assertEquals(1, obj.getInt("schemaVersion"))
+        assertEquals("3.3.2", obj.getString("appVersion"))
+        assertEquals("UTC", obj.getString("timeZone"))
+        assertEquals("1h 0m", obj.getJSONObject("todayTotals").getString("activityFormatted"))
+        assertEquals(1, obj.getJSONArray("entries").length())
+        assertEquals("ACTIVITY", obj.getJSONArray("entries").getJSONObject(0).getString("surface"))
     }
 }
