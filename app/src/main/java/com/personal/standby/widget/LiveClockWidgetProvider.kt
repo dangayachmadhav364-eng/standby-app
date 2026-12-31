@@ -52,7 +52,8 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
             null
         }
 
-        val accentInt = (prefs.accentColorArgb or 0xFF000000L).toInt()
+        val accentInt = (readEffectiveAccentArgb(context, prefs.accentColorArgb) or 0xFF000000L).toInt()
+        val bgRes = resolveBgDrawableRes(readBgName(context))
 
         for (id in appWidgetIds) {
             try {
@@ -65,6 +66,7 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
                     context = context,
                     options = options,
                     accentInt = accentInt,
+                    bgRes = bgRes,
                     use24Hour = use24Hour,
                     alarmLabel = alarmLabel
                 )
@@ -90,6 +92,7 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
         context: Context,
         options: Bundle?,
         accentInt: Int,
+        bgRes: Int,
         use24Hour: Boolean,
         alarmLabel: String?
     ): RemoteViews {
@@ -99,6 +102,7 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
         val isWide = minWidthDp >= 240 && minHeightDp >= 110
 
         val views = RemoteViews(context.packageName, R.layout.widget_live_clock)
+        views.setInt(R.id.widget_root, "setBackgroundResource", bgRes)
         views.setInt(R.id.widget_accent_dot, "setColorFilter", accentInt)
         views.setInt(R.id.widget_alarm_icon, "setColorFilter", accentInt)
 
@@ -198,7 +202,47 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
         const val KEY_ACCENT_COLOR_ARGB: String = "accent_color_argb"
         const val KEY_OVERLAY_LAUNCH_ENABLED: String = "overlay_launch_enabled"
         const val KEY_NEXT_ALARM_LABEL: String = "next_alarm_label"
+        const val KEY_HOME_WIDGET_BG: String = "home_widget_bg"
+        const val KEY_SHOW_WIDGET_LABELS: String = "show_widget_labels"
+        const val KEY_WIDGET_MONO: String = "widget_mono"
         const val DEFAULT_ACCENT_COLOR_ARGB: Long = 0xFFFF5500L
+
+        fun resolveBgDrawableRes(bgName: String?): Int = when (bgName) {
+            "SMOKED" -> R.drawable.widget_bg_smoked
+            "TRANSPARENT" -> R.drawable.widget_bg_transparent
+            else -> R.drawable.widget_oled_bg
+        }
+
+        fun readEffectiveAccentArgb(context: Context, fallbackAccent: Long): Long {
+            return try {
+                val sp = context.applicationContext
+                    .getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+                val mono = sp.getBoolean(KEY_WIDGET_MONO, false)
+                if (mono) 0xFFF5F5F7L else fallbackAccent
+            } catch (_: Exception) {
+                fallbackAccent
+            }
+        }
+
+        fun readBgName(context: Context): String {
+            return try {
+                context.applicationContext
+                    .getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getString(KEY_HOME_WIDGET_BG, "OLED") ?: "OLED"
+            } catch (_: Exception) {
+                "OLED"
+            }
+        }
+
+        fun readShowLabels(context: Context): Boolean {
+            return try {
+                context.applicationContext
+                    .getSharedPreferences(WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+                    .getBoolean(KEY_SHOW_WIDGET_LABELS, false)
+            } catch (_: Exception) {
+                false
+            }
+        }
 
         /**
          * Updates the synchronous SharedPreferences mirror read by [onUpdate] and refreshes
@@ -208,7 +252,10 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
             context: Context,
             accentColorArgb: Long,
             overlayLaunchEnabled: Boolean,
-            nextAlarmLabel: String? = null
+            nextAlarmLabel: String? = null,
+            homeWidgetBg: String? = null,
+            showWidgetLabels: Boolean? = null,
+            widgetMono: Boolean? = null
         ) {
             try {
                 val editor = context.applicationContext
@@ -220,6 +267,15 @@ class LiveClockWidgetProvider : AppWidgetProvider() {
                     editor.remove(KEY_NEXT_ALARM_LABEL)
                 } else {
                     editor.putString(KEY_NEXT_ALARM_LABEL, nextAlarmLabel.trim())
+                }
+                if (homeWidgetBg != null) {
+                    editor.putString(KEY_HOME_WIDGET_BG, homeWidgetBg)
+                }
+                if (showWidgetLabels != null) {
+                    editor.putBoolean(KEY_SHOW_WIDGET_LABELS, showWidgetLabels)
+                }
+                if (widgetMono != null) {
+                    editor.putBoolean(KEY_WIDGET_MONO, widgetMono)
                 }
                 editor.apply()
             } catch (_: Exception) {}

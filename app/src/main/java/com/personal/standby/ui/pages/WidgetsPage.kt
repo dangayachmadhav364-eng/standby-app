@@ -54,6 +54,7 @@ import com.personal.standby.media.NowPlayingState
 import com.personal.standby.prefs.BeatMode
 import com.personal.standby.prefs.ClockFaceId
 import com.personal.standby.prefs.WidgetType
+import com.personal.standby.ui.components.BatteryDialMetric
 import com.personal.standby.ui.components.CycleIcon
 import com.personal.standby.ui.components.LumeEmptyStateCard
 import com.personal.standby.ui.components.LumeStatusBadge
@@ -63,6 +64,7 @@ import com.personal.standby.ui.components.PlayIcon
 import com.personal.standby.ui.components.SkipNextIcon
 import com.personal.standby.ui.components.SkipPreviousIcon
 import com.personal.standby.ui.components.StopwatchCard
+import com.personal.standby.ui.components.WeatherDialMetric
 import com.personal.standby.ui.faces.StandByClockFaceHost
 import com.personal.standby.ui.faces.WorldTimeCatalog
 import com.personal.standby.ui.theme.LumeColors
@@ -129,8 +131,13 @@ fun WidgetsPage(
     albumGlowEnabled: Boolean = true,
     onUserInteraction: () -> Unit = {},
     controlsVisible: Boolean = true,
+    monoWidgetStyle: Boolean = false,
+    worldClocksAsList: Boolean = false,
+    defaultBatteryMetric: BatteryDialMetric = BatteryDialMetric.PERCENT,
+    defaultWeatherMetric: WeatherDialMetric = WeatherDialMetric.TEMP,
     modifier: Modifier = Modifier
 ) {
+    val widgetAccent = if (monoWidgetStyle && !nightModeActive) LumeColors.TextPrimary else accentColor
     val allTypes = remember { WidgetType.entries }
     val leftPager = rememberPagerState(
         initialPage = leftWidget.ordinal.coerceIn(0, allTypes.lastIndex),
@@ -362,7 +369,7 @@ fun WidgetsPage(
                 VerticalPager(state = leftPager, modifier = Modifier.fillMaxSize()) { idx ->
                     WidgetSlot(
                         type = allTypes[idx],
-                        accentColor = accentColor,
+                        accentColor = widgetAccent,
                         beatMode = beatMode,
                         selectedFace = selectedFace,
                         use24Hour = use24Hour,
@@ -386,6 +393,9 @@ fun WidgetsPage(
                         onOpenChargingPanel = onOpenChargingPanel,
                         onOpenCityPicker = onOpenCityPicker,
                         onCycleWorldCity = onCycleWorldCity,
+                        worldClocksAsList = worldClocksAsList,
+                        defaultBatteryMetric = defaultBatteryMetric,
+                        defaultWeatherMetric = defaultWeatherMetric,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -397,7 +407,7 @@ fun WidgetsPage(
                 VerticalPager(state = rightPager, modifier = Modifier.fillMaxSize()) { idx ->
                     WidgetSlot(
                         type = allTypes[idx],
-                        accentColor = accentColor,
+                        accentColor = widgetAccent,
                         beatMode = beatMode,
                         selectedFace = selectedFace,
                         use24Hour = use24Hour,
@@ -421,6 +431,9 @@ fun WidgetsPage(
                         onOpenChargingPanel = onOpenChargingPanel,
                         onOpenCityPicker = onOpenCityPicker,
                         onCycleWorldCity = onCycleWorldCity,
+                        worldClocksAsList = worldClocksAsList,
+                        defaultBatteryMetric = defaultBatteryMetric,
+                        defaultWeatherMetric = defaultWeatherMetric,
                         modifier = Modifier.fillMaxSize()
                     )
                 }
@@ -474,6 +487,9 @@ private fun WidgetSlot(
     onOpenChargingPanel: () -> Unit,
     onOpenCityPicker: ((Int) -> Unit)? = null,
     onCycleWorldCity: ((Int) -> Unit)? = null,
+    worldClocksAsList: Boolean = false,
+    defaultBatteryMetric: BatteryDialMetric = BatteryDialMetric.PERCENT,
+    defaultWeatherMetric: WeatherDialMetric = WeatherDialMetric.TEMP,
     modifier: Modifier = Modifier
 ) {
     val haptic = LocalHapticFeedback.current
@@ -620,6 +636,7 @@ private fun WidgetSlot(
                     weather = weather,
                     useFahrenheit = useFahrenheit,
                     accentColor = accentColor,
+                    initialMetric = defaultWeatherMetric,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -629,6 +646,7 @@ private fun WidgetSlot(
                     telemetry = telemetry,
                     accentColor = accentColor,
                     onOpenChargingPanel = onOpenChargingPanel,
+                    initialMetric = defaultBatteryMetric,
                     modifier = Modifier.fillMaxSize()
                 )
             }
@@ -654,6 +672,7 @@ private fun WidgetSlot(
                     accentColor = accentColor,
                     onOpenCityPicker = onOpenCityPicker,
                     onCycleCity = onCycleWorldCity,
+                    showAsList = worldClocksAsList,
                     modifier = Modifier.fillMaxSize()
                 )
             }

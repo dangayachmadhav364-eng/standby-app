@@ -41,7 +41,10 @@ class BatteryGaugeWidgetProvider : AppWidgetProvider() {
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val prefs = readWidgetPrefs(context)
         val snapshot = readBatterySnapshot(context)
-        val ringColor = BatteryGaugePolicy.ringColorArgb(snapshot.tempC, prefs.accentColorArgb).toInt()
+        val effectiveAccent = LiveClockWidgetProvider.readEffectiveAccentArgb(context, prefs.accentColorArgb)
+        val bgRes = LiveClockWidgetProvider.resolveBgDrawableRes(LiveClockWidgetProvider.readBgName(context))
+        val showLabels = LiveClockWidgetProvider.readShowLabels(context)
+        val ringColor = BatteryGaugePolicy.ringColorArgb(snapshot.tempC, effectiveAccent).toInt()
 
         val launchPending = try {
             LumeLaunchRouter.buildLaunchPendingIntent(
@@ -88,9 +91,18 @@ class BatteryGaugeWidgetProvider : AppWidgetProvider() {
                 )
 
                 val views = RemoteViews(context.packageName, R.layout.widget_battery_gauge)
+                views.setInt(R.id.widget_battery_root, "setBackgroundResource", bgRes)
                 if (bitmap != null) {
                     views.setImageViewBitmap(R.id.widget_battery_image, bitmap)
                 }
+                views.setViewVisibility(
+                    R.id.widget_battery_status_label,
+                    if (showLabels) android.view.View.VISIBLE else android.view.View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_battery_refresh_btn,
+                    if (showLabels) android.view.View.VISIBLE else android.view.View.GONE
+                )
                 views.setTextViewText(
                     R.id.widget_battery_status_label,
                     snapshot.chargingLabel
@@ -99,8 +111,8 @@ class BatteryGaugeWidgetProvider : AppWidgetProvider() {
 
                 if (launchPending != null) {
                     views.setOnClickPendingIntent(R.id.widget_battery_root, launchPending)
-                    views.setOnClickPendingIntent(R.id.widget_battery_image, launchPending)
                 }
+                views.setOnClickPendingIntent(R.id.widget_battery_image, refreshPending)
                 views.setOnClickPendingIntent(R.id.widget_battery_refresh_btn, refreshPending)
 
                 appWidgetManager.updateAppWidget(id, views)

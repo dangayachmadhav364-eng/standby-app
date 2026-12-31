@@ -43,7 +43,9 @@ class AnalogDialWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val prefs = readWidgetPrefs(context)
-        val accentInt = (prefs.accentColorArgb or 0xFF000000L).toInt()
+        val accentInt = (LiveClockWidgetProvider.readEffectiveAccentArgb(context, prefs.accentColorArgb) or 0xFF000000L).toInt()
+        val bgRes = LiveClockWidgetProvider.resolveBgDrawableRes(LiveClockWidgetProvider.readBgName(context))
+        val showLabels = LiveClockWidgetProvider.readShowLabels(context)
         val style = readDialStyle(context)
         val cal = Calendar.getInstance(TimeZone.getDefault())
 
@@ -94,9 +96,18 @@ class AnalogDialWidgetProvider : AppWidgetProvider() {
                 )
 
                 val views = RemoteViews(context.packageName, R.layout.widget_analog_dial)
+                views.setInt(R.id.widget_analog_root, "setBackgroundResource", bgRes)
                 if (bitmap != null) {
                     views.setImageViewBitmap(R.id.widget_analog_image, bitmap)
                 }
+                views.setViewVisibility(
+                    R.id.widget_analog_time_hint,
+                    if (showLabels) android.view.View.VISIBLE else android.view.View.GONE
+                )
+                views.setViewVisibility(
+                    R.id.widget_analog_cycle_btn,
+                    if (showLabels) android.view.View.VISIBLE else android.view.View.GONE
+                )
                 views.setTextViewText(R.id.widget_analog_style_label, style.label)
                 views.setTextColor(R.id.widget_analog_style_label, accentInt)
 
@@ -548,6 +559,27 @@ class AnalogDialWidgetProvider : AppWidgetProvider() {
         private const val DEFAULT_SIZE_DP: Int = 180
         private const val MIN_BITMAP_PX: Int = 160
         private const val MAX_BITMAP_PX: Int = 720
+
+        fun readStyle(context: Context): AnalogDialStyle {
+            return try {
+                val sp = context.applicationContext
+                    .getSharedPreferences(LiveClockWidgetProvider.WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+                AnalogDialStyle.fromStorage(sp.getString(KEY_ANALOG_DIAL_STYLE, null))
+            } catch (_: Exception) {
+                AnalogDialStyle.CLASSIC
+            }
+        }
+
+        fun setStyle(context: Context, style: AnalogDialStyle) {
+            try {
+                context.applicationContext
+                    .getSharedPreferences(LiveClockWidgetProvider.WIDGET_PREFS_NAME, Context.MODE_PRIVATE)
+                    .edit()
+                    .putString(KEY_ANALOG_DIAL_STYLE, style.name)
+                    .apply()
+            } catch (_: Exception) {}
+            refreshAll(context)
+        }
 
         fun refreshAll(context: Context) {
             try {

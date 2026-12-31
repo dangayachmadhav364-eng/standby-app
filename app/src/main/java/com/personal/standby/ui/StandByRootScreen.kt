@@ -327,12 +327,22 @@ fun StandByRootScreen(
     }
 
     // Keep home screen widget SharedPreferences mirror synced without main-thread DataStore reads
-    LaunchedEffect(settings.accentColorArgb, settings.overlayLaunchEnabled, nextAlarmLabel) {
+    LaunchedEffect(
+        settings.accentColorArgb,
+        settings.overlayLaunchEnabled,
+        nextAlarmLabel,
+        settings.homeWidgetBg,
+        settings.showHomeWidgetLabels,
+        settings.widgetVisualStyle
+    ) {
         LiveClockWidgetProvider.syncPrefs(
             context = context,
             accentColorArgb = settings.accentColorArgb,
             overlayLaunchEnabled = settings.overlayLaunchEnabled,
-            nextAlarmLabel = nextAlarmLabel
+            nextAlarmLabel = nextAlarmLabel,
+            homeWidgetBg = settings.homeWidgetBg.name,
+            showWidgetLabels = settings.showHomeWidgetLabels,
+            widgetMono = settings.widgetVisualStyle == com.personal.standby.prefs.WidgetVisualStyle.MONO
         )
         AnalogDialWidgetProvider.refreshAll(context)
         BatteryGaugeWidgetProvider.refreshAll(context)
@@ -606,6 +616,18 @@ fun StandByRootScreen(
                                 }
                             },
                             controlsVisible = if (settings.idleChromeFadeEnabled) hudVisible else true,
+                            monoWidgetStyle = settings.widgetVisualStyle == com.personal.standby.prefs.WidgetVisualStyle.MONO,
+                            worldClocksAsList = settings.worldClocksLayout == com.personal.standby.prefs.WorldClocksLayout.LIST,
+                            defaultBatteryMetric = try {
+                                com.personal.standby.ui.components.BatteryDialMetric.valueOf(settings.defaultBatteryMetric)
+                            } catch (_: Exception) {
+                                com.personal.standby.ui.components.BatteryDialMetric.PERCENT
+                            },
+                            defaultWeatherMetric = try {
+                                com.personal.standby.ui.components.WeatherDialMetric.valueOf(settings.defaultWeatherMetric)
+                            } catch (_: Exception) {
+                                com.personal.standby.ui.components.WeatherDialMetric.TEMP
+                            },
                             onCycleLeft = {
                                 hudInteractionSeq++
                                 val next = WidgetType.entries[(settings.leftWidget.ordinal + 1) % WidgetType.entries.size]

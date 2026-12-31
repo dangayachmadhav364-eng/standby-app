@@ -58,6 +58,12 @@ object SettingsBackupCodec {
             put("idleChromeFadeEnabled", settings.idleChromeFadeEnabled)
             put("sunriseRampEnabled", settings.sunriseRampEnabled)
             put("sunriseRampMinutes", settings.sunriseRampMinutes.coerceIn(5, 15))
+            put("widgetVisualStyle", settings.widgetVisualStyle.name)
+            put("homeWidgetBg", settings.homeWidgetBg.name)
+            put("showHomeWidgetLabels", settings.showHomeWidgetLabels)
+            put("worldClocksLayout", settings.worldClocksLayout.name)
+            put("defaultBatteryMetric", settings.defaultBatteryMetric)
+            put("defaultWeatherMetric", settings.defaultWeatherMetric)
         }
         return root.toString(2)
     }
@@ -128,7 +134,13 @@ object SettingsBackupCodec {
             smartStackEnabled = root.optSafeBoolean("smartStackEnabled", defaults.smartStackEnabled),
             idleChromeFadeEnabled = root.optSafeBoolean("idleChromeFadeEnabled", defaults.idleChromeFadeEnabled),
             sunriseRampEnabled = root.optSafeBoolean("sunriseRampEnabled", defaults.sunriseRampEnabled),
-            sunriseRampMinutes = root.optSafeInt("sunriseRampMinutes", defaults.sunriseRampMinutes).coerceIn(5, 15)
+            sunriseRampMinutes = root.optSafeInt("sunriseRampMinutes", defaults.sunriseRampMinutes).coerceIn(5, 15),
+            widgetVisualStyle = parseEnum(root.optSafeStringOrNull("widgetVisualStyle"), defaults.widgetVisualStyle),
+            homeWidgetBg = parseEnum(root.optSafeStringOrNull("homeWidgetBg"), defaults.homeWidgetBg),
+            showHomeWidgetLabels = root.optSafeBoolean("showHomeWidgetLabels", defaults.showHomeWidgetLabels),
+            worldClocksLayout = parseEnum(root.optSafeStringOrNull("worldClocksLayout"), defaults.worldClocksLayout),
+            defaultBatteryMetric = root.optSafeString("defaultBatteryMetric", defaults.defaultBatteryMetric),
+            defaultWeatherMetric = root.optSafeString("defaultWeatherMetric", defaults.defaultWeatherMetric)
         )
     }
 

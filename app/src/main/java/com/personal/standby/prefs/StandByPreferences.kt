@@ -59,6 +59,22 @@ enum class WidgetType(val displayName: String) {
     FOCUS_BREATH("Focus & Breath")
 }
 
+enum class WidgetVisualStyle(val displayName: String) {
+    TINTED("StandBy"),
+    MONO("Mono")
+}
+
+enum class HomeWidgetBg(val displayName: String) {
+    OLED("Black"),
+    SMOKED("Smoked"),
+    TRANSPARENT("Clear")
+}
+
+enum class WorldClocksLayout(val displayName: String) {
+    DIALS("Dials"),
+    LIST("List")
+}
+
 data class StandBySettings(
     val allowWired: Boolean = true,
     val allowWireless: Boolean = true,
@@ -95,7 +111,13 @@ data class StandBySettings(
     val smartStackEnabled: Boolean = false,
     val idleChromeFadeEnabled: Boolean = true,
     val sunriseRampEnabled: Boolean = false,
-    val sunriseRampMinutes: Int = 8
+    val sunriseRampMinutes: Int = 8,
+    val widgetVisualStyle: WidgetVisualStyle = WidgetVisualStyle.TINTED,
+    val homeWidgetBg: HomeWidgetBg = HomeWidgetBg.OLED,
+    val showHomeWidgetLabels: Boolean = false,
+    val worldClocksLayout: WorldClocksLayout = WorldClocksLayout.DIALS,
+    val defaultBatteryMetric: String = "PERCENT",
+    val defaultWeatherMetric: String = "TEMP"
 )
 
 class StandByPreferences(private val context: Context) {
@@ -137,6 +159,12 @@ class StandByPreferences(private val context: Context) {
         val IDLE_CHROME_FADE_ENABLED = booleanPreferencesKey("idle_chrome_fade_enabled")
         val SUNRISE_RAMP_ENABLED = booleanPreferencesKey("sunrise_ramp_enabled")
         val SUNRISE_RAMP_MINUTES = intPreferencesKey("sunrise_ramp_minutes")
+        val WIDGET_VISUAL_STYLE = stringPreferencesKey("widget_visual_style")
+        val HOME_WIDGET_BG = stringPreferencesKey("home_widget_bg")
+        val SHOW_HOME_WIDGET_LABELS = booleanPreferencesKey("show_home_widget_labels")
+        val WORLD_CLOCKS_LAYOUT = stringPreferencesKey("world_clocks_layout")
+        val DEFAULT_BATTERY_METRIC = stringPreferencesKey("default_battery_metric")
+        val DEFAULT_WEATHER_METRIC = stringPreferencesKey("default_weather_metric")
     }
 
     val settingsFlow: Flow<StandBySettings> = context.dataStore.data.map { prefs ->
@@ -188,7 +216,19 @@ class StandByPreferences(private val context: Context) {
             smartStackEnabled = prefs[Keys.SMART_STACK_ENABLED] ?: false,
             idleChromeFadeEnabled = prefs[Keys.IDLE_CHROME_FADE_ENABLED] ?: true,
             sunriseRampEnabled = prefs[Keys.SUNRISE_RAMP_ENABLED] ?: false,
-            sunriseRampMinutes = (prefs[Keys.SUNRISE_RAMP_MINUTES] ?: 8).coerceIn(5, 15)
+            sunriseRampMinutes = (prefs[Keys.SUNRISE_RAMP_MINUTES] ?: 8).coerceIn(5, 15),
+            widgetVisualStyle = prefs[Keys.WIDGET_VISUAL_STYLE]?.let {
+                try { WidgetVisualStyle.valueOf(it) } catch (_: Exception) { null }
+            } ?: WidgetVisualStyle.TINTED,
+            homeWidgetBg = prefs[Keys.HOME_WIDGET_BG]?.let {
+                try { HomeWidgetBg.valueOf(it) } catch (_: Exception) { null }
+            } ?: HomeWidgetBg.OLED,
+            showHomeWidgetLabels = prefs[Keys.SHOW_HOME_WIDGET_LABELS] ?: false,
+            worldClocksLayout = prefs[Keys.WORLD_CLOCKS_LAYOUT]?.let {
+                try { WorldClocksLayout.valueOf(it) } catch (_: Exception) { null }
+            } ?: WorldClocksLayout.DIALS,
+            defaultBatteryMetric = prefs[Keys.DEFAULT_BATTERY_METRIC] ?: "PERCENT",
+            defaultWeatherMetric = prefs[Keys.DEFAULT_WEATHER_METRIC] ?: "TEMP"
         )
     }
 
@@ -331,6 +371,30 @@ class StandByPreferences(private val context: Context) {
         context.dataStore.edit { it[Keys.SUNRISE_RAMP_MINUTES] = minutes.coerceIn(5, 15) }
     }
 
+    suspend fun setWidgetVisualStyle(style: WidgetVisualStyle) {
+        context.dataStore.edit { it[Keys.WIDGET_VISUAL_STYLE] = style.name }
+    }
+
+    suspend fun setHomeWidgetBg(bg: HomeWidgetBg) {
+        context.dataStore.edit { it[Keys.HOME_WIDGET_BG] = bg.name }
+    }
+
+    suspend fun setShowHomeWidgetLabels(show: Boolean) {
+        context.dataStore.edit { it[Keys.SHOW_HOME_WIDGET_LABELS] = show }
+    }
+
+    suspend fun setWorldClocksLayout(layout: WorldClocksLayout) {
+        context.dataStore.edit { it[Keys.WORLD_CLOCKS_LAYOUT] = layout.name }
+    }
+
+    suspend fun setDefaultBatteryMetric(metric: String) {
+        context.dataStore.edit { it[Keys.DEFAULT_BATTERY_METRIC] = metric }
+    }
+
+    suspend fun setDefaultWeatherMetric(metric: String) {
+        context.dataStore.edit { it[Keys.DEFAULT_WEATHER_METRIC] = metric }
+    }
+
     suspend fun restoreSettings(snapshot: StandBySettings) {
         context.dataStore.edit { prefs ->
             prefs[Keys.ALLOW_WIRED] = snapshot.allowWired
@@ -371,6 +435,12 @@ class StandByPreferences(private val context: Context) {
             prefs[Keys.IDLE_CHROME_FADE_ENABLED] = snapshot.idleChromeFadeEnabled
             prefs[Keys.SUNRISE_RAMP_ENABLED] = snapshot.sunriseRampEnabled
             prefs[Keys.SUNRISE_RAMP_MINUTES] = snapshot.sunriseRampMinutes.coerceIn(5, 15)
+            prefs[Keys.WIDGET_VISUAL_STYLE] = snapshot.widgetVisualStyle.name
+            prefs[Keys.HOME_WIDGET_BG] = snapshot.homeWidgetBg.name
+            prefs[Keys.SHOW_HOME_WIDGET_LABELS] = snapshot.showHomeWidgetLabels
+            prefs[Keys.WORLD_CLOCKS_LAYOUT] = snapshot.worldClocksLayout.name
+            prefs[Keys.DEFAULT_BATTERY_METRIC] = snapshot.defaultBatteryMetric
+            prefs[Keys.DEFAULT_WEATHER_METRIC] = snapshot.defaultWeatherMetric
         }
     }
 }

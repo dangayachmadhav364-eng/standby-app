@@ -46,7 +46,8 @@ class QuickDockWidgetProvider : AppWidgetProvider() {
 
     override fun onUpdate(context: Context, appWidgetManager: AppWidgetManager, appWidgetIds: IntArray) {
         val prefs = readWidgetPrefs(context)
-        val accentInt = (prefs.accentColorArgb or 0xFF000000L).toInt()
+        val accentInt = (LiveClockWidgetProvider.readEffectiveAccentArgb(context, prefs.accentColorArgb) or 0xFF000000L).toInt()
+        val bgRes = LiveClockWidgetProvider.resolveBgDrawableRes(LiveClockWidgetProvider.readBgName(context))
         val use24Hour = try {
             DateFormat.is24HourFormat(context)
         } catch (_: Exception) {
@@ -79,6 +80,7 @@ class QuickDockWidgetProvider : AppWidgetProvider() {
         for (id in appWidgetIds) {
             try {
                 val views = RemoteViews(context.packageName, R.layout.widget_quick_dock)
+                views.setInt(R.id.widget_dock_root, "setBackgroundResource", bgRes)
                 views.setInt(R.id.widget_dock_accent_dot, "setColorFilter", accentInt)
 
                 if (!alarmLabel.isNullOrBlank()) {

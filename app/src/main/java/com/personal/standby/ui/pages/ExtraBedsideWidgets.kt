@@ -325,12 +325,21 @@ fun WorldClocksWidget(
     accentColor: Color,
     onOpenCityPicker: ((Int) -> Unit)? = null,
     onCycleCity: ((Int) -> Unit)? = null,
+    showAsList: Boolean = false,
     modifier: Modifier = Modifier
 ) {
     val cities = remember(worldTimeCitiesCsv) {
         WorldTimeCatalog.resolveCities(worldTimeCitiesCsv)
     }
     val interactive = onOpenCityPicker != null || onCycleCity != null
+    var sampledNowMs by remember { mutableLongStateOf(timeMillisProvider()) }
+    LaunchedEffect(showAsList, timeMillisProvider) {
+        if (!showAsList) return@LaunchedEffect
+        while (isActive) {
+            sampledNowMs = timeMillisProvider()
+            delay(30_000L)
+        }
+    }
 
     Column(
         modifier = modifier.fillMaxSize(),
@@ -365,72 +374,141 @@ fun WorldClocksWidget(
             }
         }
 
-        Column(
-            modifier = Modifier
-                .weight(1f)
-                .fillMaxWidth()
-                .padding(top = LumeSpace.Sm),
-            verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
-        ) {
-            Row(
+        if (showAsList) {
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                    .fillMaxWidth()
+                    .padding(top = LumeSpace.Sm),
+                verticalArrangement = Arrangement.SpaceEvenly
             ) {
-                for (idx in 0..1) {
-                    val city = cities.getOrNull(idx)
-                    if (city != null) {
-                        MiniWorldAnalogDial(
-                            cityCode = city.code,
-                            timeZoneId = city.timeZoneId,
-                            timeMillisProvider = timeMillisProvider,
-                            use24Hour = use24Hour,
-                            accentColor = accentColor,
-                            onClick = {
+                cities.take(4).forEachIndexed { idx, city ->
+                    val tz = remember(city.timeZoneId) { TimeZone.getTimeZone(city.timeZoneId) }
+                    val timeText = remember(sampledNowMs, use24Hour, tz) {
+                        com.personal.standby.ui.faces.TimeFormatHelper.formatShortTime(sampledNowMs, use24Hour, tz)
+                    }
+                    val offsetText = remember(sampledNowMs, tz) {
+                        WorldTimeCatalog.formatUtcOffset(city.timeZoneId, sampledNowMs)
+                    }
+                    val rowInteraction = remember(idx) { MutableInteractionSource() }
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .clip(RoundedCornerShape(LumeRadius.Control))
+                            .clickable(
+                                enabled = interactive,
+                                interactionSource = rowInteraction,
+                                indication = null
+                            ) {
                                 if (onOpenCityPicker != null) {
                                     onOpenCityPicker(idx)
                                 } else {
                                     onCycleCity?.invoke(idx)
                                 }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
+                            }
+                            .padding(horizontal = LumeSpace.Xs, vertical = LumeSpace.Xs),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = city.name,
+                                color = LumeColors.TextPrimary,
+                                fontSize = 15.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Text(
+                                text = "${city.code} · $offsetText",
+                                color = LumeColors.TextMuted,
+                                fontSize = 11.sp,
+                                style = TextStyle(fontFeatureSettings = "tnum"),
+                                maxLines = 1
+                            )
+                        }
+                        Text(
+                            text = timeText,
+                            color = accentColor,
+                            fontSize = 20.sp,
+                            fontWeight = FontWeight.Light,
+                            style = TextStyle(fontFeatureSettings = "tnum"),
+                            maxLines = 1
                         )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
+                    }
+                    if (idx < cities.lastIndex.coerceAtMost(3)) {
+                        HorizontalDivider(color = LumeColors.Divider, thickness = 1.dp)
                     }
                 }
             }
-            Row(
+        } else {
+            Column(
                 modifier = Modifier
                     .weight(1f)
-                    .fillMaxWidth(),
-                horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                    .fillMaxWidth()
+                    .padding(top = LumeSpace.Sm),
+                verticalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
             ) {
-                for (idx in 2..3) {
-                    val city = cities.getOrNull(idx)
-                    if (city != null) {
-                        MiniWorldAnalogDial(
-                            cityCode = city.code,
-                            timeZoneId = city.timeZoneId,
-                            timeMillisProvider = timeMillisProvider,
-                            use24Hour = use24Hour,
-                            accentColor = accentColor,
-                            onClick = {
-                                if (onOpenCityPicker != null) {
-                                    onOpenCityPicker(idx)
-                                } else {
-                                    onCycleCity?.invoke(idx)
-                                }
-                            },
-                            modifier = Modifier
-                                .weight(1f)
-                                .fillMaxHeight()
-                        )
-                    } else {
-                        Spacer(modifier = Modifier.weight(1f))
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                ) {
+                    for (idx in 0..1) {
+                        val city = cities.getOrNull(idx)
+                        if (city != null) {
+                            MiniWorldAnalogDial(
+                                cityCode = city.code,
+                                timeZoneId = city.timeZoneId,
+                                timeMillisProvider = timeMillisProvider,
+                                use24Hour = use24Hour,
+                                accentColor = accentColor,
+                                onClick = {
+                                    if (onOpenCityPicker != null) {
+                                        onOpenCityPicker(idx)
+                                    } else {
+                                        onCycleCity?.invoke(idx)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
+                    }
+                }
+                Row(
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxWidth(),
+                    horizontalArrangement = Arrangement.spacedBy(LumeSpace.Sm)
+                ) {
+                    for (idx in 2..3) {
+                        val city = cities.getOrNull(idx)
+                        if (city != null) {
+                            MiniWorldAnalogDial(
+                                cityCode = city.code,
+                                timeZoneId = city.timeZoneId,
+                                timeMillisProvider = timeMillisProvider,
+                                use24Hour = use24Hour,
+                                accentColor = accentColor,
+                                onClick = {
+                                    if (onOpenCityPicker != null) {
+                                        onOpenCityPicker(idx)
+                                    } else {
+                                        onCycleCity?.invoke(idx)
+                                    }
+                                },
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .fillMaxHeight()
+                            )
+                        } else {
+                            Spacer(modifier = Modifier.weight(1f))
+                        }
                     }
                 }
             }
@@ -515,7 +593,7 @@ fun TimerDialWidget(
     }
 
     val startOrCancelTimer: (Int) -> Unit = { minutes ->
-        if (isRunning && activeTimer != null) {
+        if (isRunning) {
             val cancelId = activeTimer.id
             scope.launch {
                 val currentTimers = AlarmJsonCodec.decodeTimers(prefs.settingsFlow.first().timersJson)
@@ -602,7 +680,7 @@ fun TimerDialWidget(
                     reducedTransparency = false,
                     onClick = {
                         selectedMinutes = preset
-                        if (isRunning && activeTimer != null) {
+                        if (isRunning) {
                             scheduleOrReplaceDialTimer(preset)
                         }
                     },

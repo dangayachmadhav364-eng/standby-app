@@ -979,6 +979,120 @@ private fun LumeSettingsScreen(
             }
         }
 
+        // CARD 2B: WIDGET CUSTOMIZATION (StandBy Tinted vs Nothing Mono, Home & Bedside)
+        SettingsCard(title = "WIDGET CUSTOMIZATION") {
+            SectionLabel("Visual Style (StandBy Tinted vs Mono)")
+            LumeSegmentedTabs(
+                labels = com.personal.standby.prefs.WidgetVisualStyle.entries.map { it.displayName },
+                selectedIndex = settings.widgetVisualStyle.ordinal,
+                accentColor = accent,
+                onSelect = { idx ->
+                    val next = com.personal.standby.prefs.WidgetVisualStyle.entries[idx]
+                    scope.launch {
+                        prefs.setWidgetVisualStyle(next)
+                        LiveClockWidgetProvider.syncPrefs(
+                            context = context,
+                            accentColorArgb = settings.accentColorArgb,
+                            overlayLaunchEnabled = settings.overlayLaunchEnabled,
+                            widgetMono = next == com.personal.standby.prefs.WidgetVisualStyle.MONO
+                        )
+                        com.personal.standby.widget.AnalogDialWidgetProvider.refreshAll(context)
+                        com.personal.standby.widget.BatteryGaugeWidgetProvider.refreshAll(context)
+                        com.personal.standby.widget.QuickDockWidgetProvider.refreshAll(context)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SectionLabel("Home Widget Background")
+            LumeSegmentedTabs(
+                labels = com.personal.standby.prefs.HomeWidgetBg.entries.map { it.displayName },
+                selectedIndex = settings.homeWidgetBg.ordinal,
+                accentColor = accent,
+                onSelect = { idx ->
+                    val next = com.personal.standby.prefs.HomeWidgetBg.entries[idx]
+                    scope.launch {
+                        prefs.setHomeWidgetBg(next)
+                        LiveClockWidgetProvider.syncPrefs(
+                            context = context,
+                            accentColorArgb = settings.accentColorArgb,
+                            overlayLaunchEnabled = settings.overlayLaunchEnabled,
+                            homeWidgetBg = next.name
+                        )
+                        com.personal.standby.widget.AnalogDialWidgetProvider.refreshAll(context)
+                        com.personal.standby.widget.BatteryGaugeWidgetProvider.refreshAll(context)
+                        com.personal.standby.widget.QuickDockWidgetProvider.refreshAll(context)
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            OledToggleRow("Show Home Widget Labels & Pills", settings.showHomeWidgetLabels, accent) { show ->
+                scope.launch {
+                    prefs.setShowHomeWidgetLabels(show)
+                    LiveClockWidgetProvider.syncPrefs(
+                        context = context,
+                        accentColorArgb = settings.accentColorArgb,
+                        overlayLaunchEnabled = settings.overlayLaunchEnabled,
+                        showWidgetLabels = show
+                    )
+                    com.personal.standby.widget.AnalogDialWidgetProvider.refreshAll(context)
+                    com.personal.standby.widget.BatteryGaugeWidgetProvider.refreshAll(context)
+                }
+            }
+
+            var analogStyle by remember {
+                mutableStateOf(com.personal.standby.widget.AnalogDialWidgetProvider.readStyle(context))
+            }
+            SectionLabel("Analog Home Widget Style")
+            LumeSegmentedTabs(
+                labels = com.personal.standby.widget.AnalogDialStyle.entries.map { it.label },
+                selectedIndex = analogStyle.ordinal,
+                accentColor = accent,
+                onSelect = { idx ->
+                    val next = com.personal.standby.widget.AnalogDialStyle.entries[idx]
+                    analogStyle = next
+                    com.personal.standby.widget.AnalogDialWidgetProvider.setStyle(context, next)
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            HorizontalDivider(color = LumeColors.Divider, modifier = Modifier.padding(vertical = LumeSpace.Xs))
+
+            SectionLabel("World Clocks Bedside Layout")
+            LumeSegmentedTabs(
+                labels = com.personal.standby.prefs.WorldClocksLayout.entries.map { it.displayName },
+                selectedIndex = settings.worldClocksLayout.ordinal,
+                accentColor = accent,
+                onSelect = { idx ->
+                    scope.launch {
+                        prefs.setWorldClocksLayout(com.personal.standby.prefs.WorldClocksLayout.entries[idx])
+                    }
+                },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SectionLabel("Default Battery Dial Metric")
+            val batMetrics = listOf("PERCENT" to "SOC %", "WATTS" to "Power W", "TEMP" to "Temp °C")
+            LumeSegmentedTabs(
+                labels = batMetrics.map { it.second },
+                selectedIndex = batMetrics.indexOfFirst { it.first == settings.defaultBatteryMetric }.coerceAtLeast(0),
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setDefaultBatteryMetric(batMetrics[idx].first) } },
+                modifier = Modifier.fillMaxWidth()
+            )
+
+            SectionLabel("Default Weather Dial Metric")
+            val wxMetrics = listOf("TEMP" to "Temp", "RAIN" to "Rain %", "UV" to "UV")
+            LumeSegmentedTabs(
+                labels = wxMetrics.map { it.second },
+                selectedIndex = wxMetrics.indexOfFirst { it.first == settings.defaultWeatherMetric }.coerceAtLeast(0),
+                accentColor = accent,
+                onSelect = { idx -> scope.launch { prefs.setDefaultWeatherMetric(wxMetrics[idx].first) } },
+                modifier = Modifier.fillMaxWidth()
+            )
+        }
+
         // CARD 3: ACTIVATION & PERMISSIONS (with live readiness summary badge)
         val allReady = perms.readyCount == perms.totalCount
         SettingsCard(
