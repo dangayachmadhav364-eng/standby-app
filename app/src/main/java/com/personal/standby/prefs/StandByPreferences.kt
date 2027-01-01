@@ -115,7 +115,7 @@ data class StandBySettings(
     val widgetVisualStyle: WidgetVisualStyle = WidgetVisualStyle.TINTED,
     val homeWidgetBg: HomeWidgetBg = HomeWidgetBg.OLED,
     val showHomeWidgetLabels: Boolean = false,
-    val worldClocksLayout: WorldClocksLayout = WorldClocksLayout.DIALS,
+    val worldClocksLayout: WorldClocksLayout = WorldClocksLayout.LIST,
     val defaultBatteryMetric: String = "PERCENT",
     val defaultWeatherMetric: String = "TEMP"
 )
@@ -226,7 +226,7 @@ class StandByPreferences(private val context: Context) {
             showHomeWidgetLabels = prefs[Keys.SHOW_HOME_WIDGET_LABELS] ?: false,
             worldClocksLayout = prefs[Keys.WORLD_CLOCKS_LAYOUT]?.let {
                 try { WorldClocksLayout.valueOf(it) } catch (_: Exception) { null }
-            } ?: WorldClocksLayout.DIALS,
+            } ?: WorldClocksLayout.LIST,
             defaultBatteryMetric = prefs[Keys.DEFAULT_BATTERY_METRIC] ?: "PERCENT",
             defaultWeatherMetric = prefs[Keys.DEFAULT_WEATHER_METRIC] ?: "TEMP"
         )
