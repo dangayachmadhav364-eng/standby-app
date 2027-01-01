@@ -154,8 +154,7 @@ fun BatteryDialWidget(
                 chargingLabel = telemetry.chargingLabel,
                 metric = metric,
                 accentColor = accentColor,
-                onCycleMetric = { metric = metric.nextMetric() },
-                modifier = Modifier.fillMaxSize()
+                onCycleMetric = { metric = metric.nextMetric() }
             )
         }
 
@@ -188,11 +187,11 @@ fun BatteryDialWidget(
                     modifier = Modifier.weight(1f, fill = false)
                 )
                 Text(
-                    text = "TAP FOR GRAPH",
+                    text = "CURVE ›",
                     color = LumeColors.TextMuted,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.SemiBold,
+                    letterSpacing = 1.0.sp,
                     maxLines = 1,
                     softWrap = false,
                     modifier = Modifier.padding(start = LumeSpace.Sm)
@@ -268,8 +267,7 @@ fun WeatherDialWidget(
                     centerReadout = centerReadout,
                     subReadout = subReadout,
                     accentColor = accentColor,
-                    onCycleMetric = { metric = metric.nextMetric() },
-                    modifier = Modifier.fillMaxSize()
+                    onCycleMetric = { metric = metric.nextMetric() }
                 )
             }
 
@@ -664,8 +662,7 @@ fun TimerDialWidget(
                         selectedMinutes = next.coerceIn(1, 60)
                     }
                 },
-                onToggleStart = { startOrCancelTimer(selectedMinutes) },
-                modifier = Modifier.fillMaxSize()
+                onToggleStart = { startOrCancelTimer(selectedMinutes) }
             )
         }
 
@@ -933,8 +930,7 @@ fun SleepSoundsWidget(
                     } else {
                         SleepSoundEngine.stop()
                     }
-                },
-                modifier = Modifier.fillMaxSize()
+                }
             )
         }
 
@@ -1069,8 +1065,7 @@ fun BreathingFocusWidget(
                 isRunning = isRunning,
                 elapsedMsProvider = { elapsedMsState.longValue },
                 accentColor = accentColor,
-                onToggle = { isRunning = !isRunning },
-                modifier = Modifier.fillMaxSize()
+                onToggle = { isRunning = !isRunning }
             )
         }
 

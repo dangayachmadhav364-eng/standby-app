@@ -14,7 +14,6 @@ import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.aspectRatio
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -46,6 +45,7 @@ import androidx.compose.ui.graphics.nativeCanvas
 import androidx.compose.ui.graphics.toArgb
 import androidx.compose.ui.hapticfeedback.HapticFeedbackType
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.layout.layout
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.platform.LocalLocale
 import androidx.compose.ui.semantics.Role
@@ -55,6 +55,7 @@ import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
+import androidx.compose.ui.unit.Constraints
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.personal.standby.ui.faces.WorldTimeCatalog
@@ -70,6 +71,7 @@ import kotlin.math.PI
 import kotlin.math.abs
 import kotlin.math.cos
 import kotlin.math.hypot
+import kotlin.math.max
 import kotlin.math.min
 import kotlin.math.roundToInt
 import kotlin.math.sin
@@ -79,6 +81,33 @@ private const val GAUGE_SWEEP_DEG = 270f
 private const val DEG_TO_RAD = PI / 180.0
 
 private val TABULAR_NUMS = TextStyle(fontFeatureSettings = "tnum")
+
+/**
+ * Constrains a dial to the largest 1:1 square that fits inside the incoming bounds on both axes.
+ * Avoids the overflow traps of `aspectRatio(1f)` in wide landscape or tall portrait slots with
+ * zero subcomposition overhead (single-pass `Modifier.layout`).
+ */
+private fun Modifier.fitSquare(): Modifier = this.layout { measurable, constraints ->
+    val maxW = if (constraints.hasBoundedWidth) constraints.maxWidth else Int.MAX_VALUE
+    val maxH = if (constraints.hasBoundedHeight) constraints.maxHeight else Int.MAX_VALUE
+    val side = if (maxW == Int.MAX_VALUE && maxH == Int.MAX_VALUE) {
+        max(constraints.minWidth, constraints.minHeight)
+    } else {
+        min(maxW, maxH).coerceAtLeast(0)
+    }
+    val placeable = measurable.measure(Constraints.fixed(side, side))
+    val layoutW = side.coerceIn(
+        constraints.minWidth,
+        if (constraints.hasBoundedWidth) constraints.maxWidth else side
+    )
+    val layoutH = side.coerceIn(
+        constraints.minHeight,
+        if (constraints.hasBoundedHeight) constraints.maxHeight else side
+    )
+    layout(layoutW, layoutH) {
+        placeable.placeRelative((layoutW - side) / 2, (layoutH - side) / 2)
+    }
+}
 
 private fun weatherArcColor(
     metric: WeatherDialMetric,
@@ -330,12 +359,13 @@ fun BatteryGaugeDial(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .fitSquare()
             .sizeIn(minWidth = LumeTouch.MinTarget, minHeight = LumeTouch.MinTarget)
             .lumePressScale(interactionSource = interactionSource, pressedScale = 0.96f)
             .clip(CircleShape)
             .semantics {
-                contentDescription = "Battery gauge ${metric.label} $centerReadout. Tap to cycle metric."
+                val descLabel = if (chargingLabel.isNotBlank()) " $chargingLabel" else ""
+                contentDescription = "Battery gauge ${metric.label} $centerReadout$descLabel. Tap to cycle metric."
             }
             .clickable(
                 interactionSource = interactionSource,
@@ -348,17 +378,35 @@ fun BatteryGaugeDial(
             .drawWithCache {
                 val minDim = min(size.width, size.height)
                 val center = Offset(size.width / 2f, size.height / 2f)
-                val strokeWidth = (minDim * 0.068f).coerceIn(5f, 16f)
-                val arcRadius = (minDim / 2f) - strokeWidth * 1.35f
-                val tickOuter = arcRadius - strokeWidth * 0.95f
+                val strokeWidth = (minDim * 0.056f).coerceIn(5f, 14f)
+                val arcRadius = (minDim / 2f) - strokeWidth * 1.45f
+                val tickOuter = arcRadius - strokeWidth * 1.05f
                 val arcTopLeft = Offset(center.x - arcRadius, center.y - arcRadius)
                 val arcSize = Size(arcRadius * 2f, arcRadius * 2f)
                 val trackStroke = Stroke(width = strokeWidth, cap = StrokeCap.Round)
-                val glowStroke = Stroke(width = strokeWidth * 2.15f, cap = StrokeCap.Round)
+                val glowStroke = Stroke(width = strokeWidth * 2.1f, cap = StrokeCap.Round)
+                val majorTickWidth = (minDim * 0.011f).coerceAtLeast(1.8f)
+                val minorTickWidth = (minDim * 0.0055f).coerceAtLeast(1.0f)
+                val majorTickLen = minDim * 0.048f
+                val minorTickLen = minDim * 0.024f
 
                 onDrawBehind {
                     val f = fractionState.value.coerceIn(0f, 1f)
                     val color = activeColorState.value
+
+                    // Subtle OLED radial depth halo inside the ring.
+                    drawCircle(
+                        brush = Brush.radialGradient(
+                            colors = listOf(
+                                color.copy(alpha = 0.12f),
+                                Color.Transparent
+                            ),
+                            center = center,
+                            radius = (arcRadius * 0.90f).coerceAtLeast(1f)
+                        ),
+                        radius = (arcRadius * 0.90f).coerceAtLeast(1f),
+                        center = center
+                    )
 
                     // Recessed dark track groove.
                     drawArc(
@@ -371,19 +419,19 @@ fun BatteryGaugeDial(
                         style = trackStroke
                     )
 
-                    // 60 radial precision ticks along the 270-degree chronometer scale.
-                    val tickCount = 60
+                    // Clean 32-tick precision bezel scale (less visual noise than 60 ticks).
+                    val tickCount = 32
                     for (i in 0..tickCount) {
                         val tickFraction = i.toFloat() / tickCount.toFloat()
                         val angleDeg = GAUGE_START_DEG + tickFraction * GAUGE_SWEEP_DEG
                         val angleRad = angleDeg * DEG_TO_RAD
-                        val isMajor = i % 5 == 0
-                        val tickLen = if (isMajor) minDim * 0.056f else minDim * 0.028f
+                        val isMajor = i % 4 == 0
+                        val tickLen = if (isMajor) majorTickLen else minorTickLen
                         val isLit = tickFraction <= f && f > 0.001f
                         val tickColor = when {
-                            isLit -> color.copy(alpha = if (isMajor) 0.92f else 0.56f)
-                            isMajor -> LumeColors.TextMuted.copy(alpha = 0.50f)
-                            else -> LumeColors.CardBorder.copy(alpha = 0.85f)
+                            isLit -> color.copy(alpha = if (isMajor) 0.85f else 0.42f)
+                            isMajor -> LumeColors.TextMuted.copy(alpha = 0.42f)
+                            else -> LumeColors.CardBorder.copy(alpha = 0.65f)
                         }
                         val dx = cos(angleRad).toFloat()
                         val dy = sin(angleRad).toFloat()
@@ -394,17 +442,16 @@ fun BatteryGaugeDial(
                                 center.x + dx * (tickOuter - tickLen),
                                 center.y + dy * (tickOuter - tickLen)
                             ),
-                            strokeWidth = if (isMajor) (minDim * 0.012f).coerceAtLeast(1.8f)
-                            else (minDim * 0.006f).coerceAtLeast(1.1f),
+                            strokeWidth = if (isMajor) majorTickWidth else minorTickWidth,
                             cap = StrokeCap.Round
                         )
                     }
 
-                    // Active glowing sweep arc + jewel endpoint.
+                    // Active luminous sweep arc + refined endpoint jewel.
                     if (f > 0.001f) {
                         val sweep = f * GAUGE_SWEEP_DEG
                         drawArc(
-                            color = color.copy(alpha = 0.22f),
+                            color = color.copy(alpha = 0.24f),
                             startAngle = GAUGE_START_DEG,
                             sweepAngle = sweep,
                             useCenter = false,
@@ -428,7 +475,7 @@ fun BatteryGaugeDial(
                         )
                         drawJewelThumb(
                             center = thumbCenter,
-                            radius = (strokeWidth * 0.62f).coerceAtLeast(4f),
+                            radius = (strokeWidth * 0.56f).coerceAtLeast(3.5f),
                             color = color
                         )
                     }
@@ -446,38 +493,17 @@ fun BatteryGaugeDial(
                 color = LumeColors.TextPrimary,
                 fontSize = 28.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = (-0.5).sp,
+                letterSpacing = (-0.6).sp,
                 maxLines = 1,
                 style = TABULAR_NUMS
             )
-            if (chargingLabel.isNotBlank()) {
-                Spacer(modifier = Modifier.height(height = 2.dp))
-                Text(
-                    text = chargingLabel,
-                    color = LumeColors.TextSecondary,
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Medium,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    textAlign = TextAlign.Center
-                )
-            }
-        }
-
-        Box(
-            modifier = Modifier
-                .align(Alignment.BottomCenter)
-                .padding(bottom = LumeSpace.Sm)
-                .clip(RoundedCornerShape(LumeRadius.Pill))
-                .background(targetColor)
-                .padding(horizontal = LumeSpace.Sm, vertical = 2.dp)
-        ) {
+            Spacer(modifier = Modifier.height(height = 2.dp))
             Text(
                 text = metric.label,
-                color = LumeColors.onAccentColor(targetColor),
-                fontSize = 10.sp,
+                color = targetColor,
+                fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
+                letterSpacing = 1.6.sp,
                 maxLines = 1
             )
         }
@@ -518,7 +544,7 @@ fun WeatherArcDial(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .fitSquare()
             .sizeIn(minWidth = LumeTouch.MinTarget, minHeight = LumeTouch.MinTarget)
             .lumePressScale(interactionSource = interactionSource, pressedScale = 0.96f)
             .clip(CircleShape)
@@ -722,7 +748,7 @@ fun RotaryCountdownDial(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .fitSquare()
             .sizeIn(minWidth = LumeTouch.MinTarget, minHeight = LumeTouch.MinTarget)
             .pointerInput(Unit) {
                 var draggingRing = false
@@ -940,7 +966,7 @@ fun RotaryVolumeDial(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .fitSquare()
             .sizeIn(minWidth = LumeTouch.MinTarget, minHeight = LumeTouch.MinTarget)
             .pointerInput(Unit) {
                 var draggingRing = false
@@ -1175,7 +1201,7 @@ fun MiniWorldAnalogDial(
             modifier = Modifier
                 .fillMaxWidth()
                 .weight(1f, fill = false)
-                .aspectRatio(1f)
+                .fitSquare()
                 .drawWithCache {
                     val minDim = min(size.width, size.height)
                     val center = Offset(size.width / 2f, size.height / 2f)
@@ -1572,7 +1598,7 @@ fun BreathingPaceDial(
 
     Box(
         modifier = modifier
-            .aspectRatio(1f)
+            .fitSquare()
             .sizeIn(minWidth = LumeTouch.MinTarget, minHeight = LumeTouch.MinTarget)
             .lumePressScale(interactionSource = interactionSource, pressedScale = 0.95f)
             .clip(CircleShape)
