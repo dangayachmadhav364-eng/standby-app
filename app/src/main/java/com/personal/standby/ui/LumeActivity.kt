@@ -114,16 +114,21 @@ class LumeActivity : ComponentActivity() {
             fromChargingPrompt = intent?.getBooleanExtra("from_charging_prompt", false) == true
         )
         pendingEndReason = SessionEndReason.SYSTEM_STOP
-        activeSessionId = SessionLogStore.startSession(
-            context = applicationContext,
-            surface = LumeSurface.ACTIVITY,
-            trigger = trigger,
-            lockedAtStart = LumeLaunchRouter.isDeviceLocked(applicationContext),
-            overlayEnabled = initialSettings.overlayLaunchEnabled,
-            canDrawOverlays = LumeLaunchRouter.canDrawOverlays(applicationContext),
-            pluggedType = initialTelemetry.pluggedType,
-            versionName = BuildConfig.VERSION_NAME
-        )
+        val restoredSessionId = savedInstanceState?.getLong(KEY_ACTIVE_SESSION_ID, -1L) ?: -1L
+        activeSessionId = if (restoredSessionId > 0L) {
+            restoredSessionId
+        } else {
+            SessionLogStore.startSession(
+                context = applicationContext,
+                surface = LumeSurface.ACTIVITY,
+                trigger = trigger,
+                lockedAtStart = LumeLaunchRouter.isDeviceLocked(applicationContext),
+                overlayEnabled = initialSettings.overlayLaunchEnabled,
+                canDrawOverlays = LumeLaunchRouter.canDrawOverlays(applicationContext),
+                pluggedType = initialTelemetry.pluggedType,
+                versionName = BuildConfig.VERSION_NAME
+            )
+        }
 
         setContent {
             val settings by prefs.settingsFlow.collectAsState(initial = initialSettings)
@@ -216,8 +221,17 @@ class LumeActivity : ComponentActivity() {
         mediaBridge.stop()
     }
 
+    override fun onSaveInstanceState(outState: Bundle) {
+        super.onSaveInstanceState(outState)
+        if (activeSessionId > 0L) {
+            outState.putLong(KEY_ACTIVE_SESSION_ID, activeSessionId)
+        }
+    }
+
     override fun onDestroy() {
-        closeSessionLog(pendingEndReason)
+        if (!isChangingConfigurations) {
+            closeSessionLog(pendingEndReason)
+        }
         super.onDestroy()
     }
 
@@ -232,5 +246,9 @@ class LumeActivity : ComponentActivity() {
             systemBarsBehavior =
                 WindowInsetsControllerCompat.BEHAVIOR_SHOW_TRANSIENT_BARS_BY_SWIPE
         }
+    }
+
+    private companion object {
+        const val KEY_ACTIVE_SESSION_ID = "active_session_id"
     }
 }

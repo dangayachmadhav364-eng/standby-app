@@ -45,6 +45,7 @@
             android:label="@string/app_name"
             android:launchMode="singleTop"
             android:screenOrientation="sensorLandscape"
+            android:configChanges="orientation|screenSize|screenLayout|smallestScreenSize|uiMode|density"
             android:showWhenLocked="true"
             android:showOnLockScreen="true"
             android:turnScreenOn="true"
